@@ -4,6 +4,8 @@
 
 全文二十幕，可跟着朗诵一路游历；也可以只在五境之间自由走看。四季、天时、天气都按真实时间渲染，也可以手动切换。
 
+封面提供「循文入境」和「自由观景」两个入口。阅读进度保存在当前浏览器，回访时可以接着上次的章节继续。导览中可拖动全文进度条，点「篇目」选幕或翻看手札，点左上角的题字返回封面。
+
 ## 线上地址
 
 | | |
@@ -18,14 +20,14 @@
 
 ## 本地运行
 
-站点会 `fetch` `models/` 下的 glb，所以不能用 `file://` 直接打开，必须起一个静态服务器：
+站点通过 HTTP 读取 `models/` 下的 glb。朗诵从录音第 36 秒起播，跳章和续读也需要音频定位。可用支持 HTTP Range 的静态服务器预览。
 
 ```sh
-python3 -m http.server 8765 --bind 127.0.0.1
+npx http-server@14.1.1 . -a 127.0.0.1 -p 8765 -c-1 --no-dotfiles -d false
 # 然后打开 http://127.0.0.1:8765/index.html
 ```
 
-没有依赖、没有构建、没有 `npm install`。
+静态文件可直接部署，无需构建。若朗诵只有前奏或进度条停在零秒，请检查本地服务器对 MP3 分段请求是否返回 `206 Partial Content`。
 
 ## URL 参数
 
@@ -42,6 +44,7 @@ python3 -m http.server 8765 --bind 127.0.0.1
 
 ```
 index.html   整个站点——HTML、CSS、three.js r140、全部场景代码
+assets/      横屏与竖屏封面、题字字体子集及许可
 vendor/      GLTFLoader.js、ez-tree.umd.js
 models/      33 个 glb 植被与道具
 audio/       溪水、林间鸟鸣、全文朗诵
@@ -52,3 +55,4 @@ audio/       溪水、林间鸟鸣、全文朗诵
 - [three.js](https://threejs.org/) r140（MIT）——压缩后内联在 `index.html` 里；`GLTFLoader` 单独放在 `vendor/`
 - [ez-tree](https://github.com/dgreenheck/ez-tree) — MIT，© 2024 Daniel Greenheck，见 `vendor/ez-tree.LICENSE`
 - [Kenney Nature Kit](https://kenney.nl/assets/nature-kit) — CC0。glb 在运行时被重新着色成本页配色的平面着色几何体；文件缺失时道具会退化成体素占位，不会崩。
+- [Ma Shan Zheng](https://github.com/googlefonts/mashanzheng) — 题字用字，许可见 [SIL OFL 1.1](assets/OFL-MaShanZheng.txt)。
