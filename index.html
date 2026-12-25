@@ -607,68 +607,395 @@ function fallsBed(z){if(z<-92||z>-66.2)return null;if(z<-79.6)return 13.25+(-79.
 function fallsSurf(z){return z<-79.6?fallsBed(z)+.20:z<-73.4?6.58:.045}
 function height(x,z){let h=rawHeight(x,z);
  {const b=fallsBed(z);if(b!==null){const d=Math.abs(x-fallsX(z)),w=z<-79.6?1.5:z<-73.4?2.6:2.4;if(d<w+4.5)h=mix(Math.min(b,h),h,smooth(w*.55,w+4.5,d))}}
-if(z>=90&&z<=226){const d=Math.abs(x-streamX(z)),blend=smooth(90,100,z)*(1-smooth(206,226,z))*(1-smooth(7,17,d));h=mix(h,Math.min(h,baseFloor(x,z)+.09+d*.025),blend)}if(h<4&&z<43&&z>-74){let r=pondR(x,z);if(r<1.14)h=mix(-.9,h,smooth(.87,1.14,r));for(let c of channels){let d=cDist(x,z,c.p);if(d<c.hw+1.0)h=mix(-.60,h,smooth(c.hw*.62,c.hw+1.0,d))}}
- if(z>=87){let d=Math.abs(x-streamX(z)),w=2.05+.4*Math.sin(z*.077);if(d<w+1.6)h=mix(-.77,h,smooth(w*.85,w+1.6,d))}if((z>84&&z<94)||(z>41&&z<49)){let d=Math.abs(x-tunnelX(z));if(d<2.2)h=mix(caveFloor(z),h,smooth(1.25,2.2,d))}return h}
+if(z>=90&&z<=235){const d=Math.abs(x-streamX(z)),blend=smooth(90,100,z)*(1-smooth(216,235,z))*(1-smooth(8,23,d));h=mix(h,Math.min(h,baseFloor(x,z)+.09+d*.025),blend)}if(h<4&&z<43&&z>-74){let r=pondR(x,z);if(r<1.14)h=mix(-.9,h,smooth(.87,1.14,r));for(let c of channels){let d=cDist(x,z,c.p);if(d<c.hw+1.0)h=mix(-.60,h,smooth(c.hw*.62,c.hw+1.0,d))}}
+ if(z>=87){
+  const dx=x-streamX(z),d=Math.abs(dx);
+  if(d<5){
+   const w=creekWidth(z,Math.sign(dx));
+   h=mix(-.77,h,smooth(w*.78,w+1.92,d));
+  }
+ }if((z>84&&z<94)||(z>41&&z<49)){let d=Math.abs(x-tunnelX(z));if(d<2.2)h=mix(caveFloor(z),h,smooth(1.25,2.2,d))}return h}
+function creekWidth(z,bank){
+ return 2.05+.4*Math.sin(z*.077)+.49*(noise(z*.29,bank*6)-.5)+.36*(noise(z*1.18,bank)-.5);
+}
 function caveFloor(z){return .40+.12*smooth(49,84,z)}
+// 一张可平铺的小纹理。三个尺度分别给山石的皴纹、草色、细碎水光和天上的云用。
+let grainMap;
+function landscapeGrain(){
+ const size=256,data=new Uint8Array(size*size*4);
+ for(let k=0;k<3;k++){
+  const n=[8,32,128][k],grid=Float32Array.from({length:n*n},(_,i)=>hash(i,k+5));
+  const at=(i,j)=>grid[(j%n)*n+i%n];
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+   const x=i*n/size,z=j*n/size,a=x|0,b=z|0,u=smooth(0,1,x-a),v=smooth(0,1,z-b);
+   data[(j*size+i)*4+k]=255*mix(mix(at(a,b),at(a+1,b),u),mix(at(a,b+1),at(a+1,b+1),u),v);
+  }
+ }
+ for(let i=3;i<data.length;i+=4)data[i]=255;
+ const tex=new T.DataTexture(data,size,size,T.RGBAFormat);
+ tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;
+ tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;
+ return tex;
+}
+// 物体表面的纹理随模型走。草地、山体和小路共用世界坐标，跨地块接得上。
+function pigment(mat,key,paint,extra=''){
+ return shaderHook(mat,key,sh=>{
+  sh.uniforms.grainMap={value:grainMap};
+  sh.vertexShader='varying vec3 vStone;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+   '#include <begin_vertex>\nvStone=position;');
+  sh.fragmentShader='varying vec3 vStone; uniform sampler2D grainMap;\n'+extra+'\n'+sh.fragmentShader
+   .replace('#include <color_fragment>','#include <color_fragment>\n'+paint);
+ });
+}
+function groundMaterial(){
+ return pigment(new T.MeshStandardMaterial({vertexColors:true,roughness:1}),'karst',`
+  vec2 ground=vStone.xz;
+  float crag=smoothstep(1.3,9.,vStone.y);
+  vec2 cliff=ground+vec2(.52,.29)*vStone.y;
+  vec3 wash=texture2D(grainMap,cliff*.017).rgb-.5;
+  vec3 stipple=texture2D(grainMap,cliff*.16+wash.rg*.022).rgb-.5;
+  vec3 pebble=texture2D(grainMap,ground*.75).rgb-.5;
+  float stria=texture2D(grainMap,(vStone.xz*vec2(.8,.95)+vStone.y*vec2(.19,-.17)+wash.rr*1.25)*.061).r;
+  float rim=smoothstep(.26,.72,stria+wash.g*.32+stipple.r*.18);
+  vec3 turf=mix(vec3(.70,.84,.92),vec3(1.17,1.06,.86),smoothstep(-.36,.32,wash.r+.46*wash.g+.25*stipple.r));
+  diffuseColor.rgb*=mix(turf,vec3(.60,.74,.83)+vec3(.58,.43,.29)*rim,crag);
+  diffuseColor.rgb*=1.+dot(stipple,vec3(.17,.16,.10))+dot(pebble,vec3(.09,.07,.07))+wash.b*.14;
+  diffuseColor.rgb*=.66+.34*smoothstep(-.06,.44,vStone.y);
+ `);
+}
+function trailMaterial(h){
+ const m=pigment(mat(h),'trail',`
+  vec3 grit=texture2D(grainMap,vStone.xz*.41).rgb-.5;
+  float cut=abs(vTrail)+.23*grit.r+.14*grit.g+.13*grit.b;
+  if(cut>.99)discard;
+  diffuseColor.rgb*=1.+.16*grit.r+.17*grit.g+.15*grit.b;
+  diffuseColor.rgb*=mix(vec3(1.08,1.04,.96),vec3(.66,.74,.57),smoothstep(.45,1.,cut));
+ `,'varying float vTrail;');
+ return shaderHook(m,'bank',sh=>{
+  sh.vertexShader='attribute float aTrail;varying float vTrail;\n'+sh.vertexShader
+   .replace('#include <begin_vertex>','#include <begin_vertex>\nvTrail=aTrail;');
+ });
+}
+
+// 林下、屋基和岸石的接触暗部只烘到地形顶点一次。白天树影仍由太阳投射。
+const terrainTiles=[];
+function settle(x,z,rx,rz,shade){
+ for(const tile of terrainTiles){
+  const {x0,z0,nx,nz,step,ao}=tile,u=(x-x0)/step,v=(z-z0)/step,a=rx/step,b=rz/step;
+  if(u+a<0||u-a>=nx||v+b<0||v-b>=nz)continue;
+  for(let j=Math.max(0,Math.ceil(v-b));j<=Math.min(nz-1,v+b);j++){
+   for(let i=Math.max(0,Math.ceil(u-a));i<=Math.min(nx-1,u+a);i++){
+    const falloff=1-smooth(.05,1,((u-i)/a)**2+((v-j)/b)**2);
+    ao[j*nx+i]=Math.max(ao[j*nx+i],shade*falloff);
+   }
+  }
+ }
+}
+function bakeGround(){
+ for(const [x,y,z,r]of peachRoots)settle(x,z,r*1.83,r*1.45,.52);
+ for(const [x,z,w,d]of houseBoxes)settle(x,z,w*.98,d*1.02,.55);
+ for(const {ao,colors}of terrainTiles){
+  for(let i=0;i<ao.length;i++){
+   const t=ao[i];
+   colors.array[i*3]*=1-t;colors.array[i*3+1]*=1-t*.87;colors.array[i*3+2]*=1-t*.57;
+  }
+ }
+ terrainTiles.length=0;
+}
+// 几处近景才长细草和野花。草根落在地上，过路、进门和耕田的位置留空。
+function bankMeadows(){
+ const g=geometryBuffer(),summer=ezSeason==='summer',winter=ezSeason==='winter';
+ function tuft(x,z,r,seed,bloom){
+  const y=height(x,z);
+  if(y<.14||y>2.5)return;
+  const root=[x,y-.035,z],breeze=hash(x,z)*.15;
+  const shadow=color(winter?'#6d7043':'#376241'),tip=color(winter?'#c8b479':summer?'#9cbe59':'#c1cc66');
+  for(let j=0;j<10;j++){
+   const a=j*2.4+seed,h=r*(.11+.31*hash(j,x)),w=.029*r,dx=Math.cos(a),dz=Math.sin(a);
+   const left=[x-w*dz,root[1],z+w*dx],right=[x+w*dz,root[1],z-w*dx];
+   const end=[x+dx*h*.81+breeze,y+h,z+dz*h*.8];
+   triangle(g,left,right,end,[shadow,shadow,tip]);
+  }
+  if(!bloom||winter)return;
+  const c=seed%4<1?'#ffc553':seed%4<2?'#f5b5ad':'#fffad5';
+  const p=[x+breeze*.72,y+r*.33,z],s=.071*r;
+  triangle(g,root,[x+.019,root[1],z+.014],p,'#7a943f');
+  for(let j=0;j<5;j++){
+   const a=j*TAU/5+seed,b=a+.9;
+   triangle(g,p,[p[0]+s*Math.cos(a),p[1]+s*.46,z+s*Math.sin(a)],[p[0]+s*Math.cos(b),p[1]+s*.42,z+s*Math.sin(b)],c);
+  }
+ }
+ for(let i=0;i<3100;i++){
+  const x=-54+hash(i,31.11)*49,z=4+hash(i,23.3)*40;
+  const lane=segDist(x,z,[-43,48],[-40,40])<1.53||segDist(x,z,[-40,40],[-31,28])<1.54||segDist(x,z,[-31,28],[-13,20])<1.4;
+  const pond=pondR(x,z);
+  if(lane||pond<1.04||x>-26&&pond>1.24||z<22&&pond>1.23)continue;
+  const cluster=noise(.34*x,.32*z);
+  if(cluster<.35)continue;
+  tuft(x,z,.5+cluster,i,cluster>.6&&i%2===0);
+ }
+ for(let i=0;i<3200;i++){
+  const z=89+hash(i,59.8)*136,side=i%2?1:-1,d=3.4+hash(i,58)*7.8,x=streamX(z)+side*d;
+  if(side<0&&d<4.5||noise(x*.37,z*.36)<.44)continue;
+  tuft(x,z,.55+hash(z,i),i,i%3===0);
+ }
+ for(const [x,z,w,d]of houseBoxes)for(let i=0;i<86;i++){
+  const s=i%2?1:-1;
+  tuft(x+s*(w*.5+.36+hash(z,i)*.5),z+(hash(i,x)-.5)*d,.42+.44*hash(x,i),i,i%5===0);
+ }
+ const m=mesh(geometryFinish(g),windy(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}),'1.',.01,.007),0,0,0,false);
+ m.name='野花和芳草';
+}
+
 function terrain(){
  // 草色随节令：春嫩、夏浓、秋苍、冬枯。
- const SEASON_SOD={spring:['#8cae68','#456e61'],summer:['#7d9a6a','#3f6a5c'],autumn:['#88a075','#456e61'],winter:['#8d8f78','#566d62']}[ezSeason];
+ const SEASON_SOD={spring:['#92b765','#306f68'],summer:['#71a661','#286259'],autumn:['#b3a563','#5e7662'],winter:['#9da17e','#41635c']}[ezSeason];
  // 雪线随节令升降：夏天退到峰尖，冬天压到半山。
- const SNOW_LINE={spring:40,summer:48,autumn:43,winter:30}[ezSeason];
- const grass=C(SEASON_SOD[0]),moss=C(SEASON_SOD[1]),rock=C('#83928a'),soil=C('#b0ad84'),sand=C('#b9ae88'),snow=C('#e8edee');
- function region(x0,x1,z0,z1,step,outer=false){const pos=[],col=[],idx=[];let nx=Math.round((x1-x0)/step)+1,nz=Math.round((z1-z0)/step)+1;
- for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){let x=x0+i*step,z=z0+j*step,h=height(x,z),slope=Math.hypot(height(x+.8,z)-height(x-.8,z),height(x,z+.8)-height(x,z-.8))/1.6;
- let c=grass.clone().lerp(moss,clamp((h-2)/26,0,.83)).lerp(rock,smooth(.45,1.8,slope)*.43);c.lerp(soil,noise(x*.064+17,z*.064)>.70?.10:0);c.multiplyScalar(.94+.12*noise(x*.054,z*.054));c.lerp(rock,smooth(26,44,h)*.5);{const b=fallsBed(z);if(b!==null)c.lerp(rock,(1-smooth(2.2,8.8,Math.abs(x-fallsX(z))))*.78)}{const sl=SNOW_LINE+6*noise(x*.022+31,z*.022);if(h>sl-7)c.lerp(snow,smooth(sl-5,sl+7,h)*(1-smooth(1.0,2.2,slope)*.45))}if(h<1.3)c.lerp(sand,shore(x,z)*(1-smooth(.35,1.3,h))*.85);if(h<.08)c=C('#899a84');pos.push(x,h,z);col.push(c.r,c.g,c.b)}
- for(let j=0;j<nz-1;j++)for(let i=0;i<nx-1;i++){let x=x0+(i+.5)*step,z=z0+(j+.5)*step;if(outer===true&&x>-175&&x<175&&z>-181&&z<225)continue;if(outer==='middle'&&x>-67&&x<73&&z>-77&&z<41)continue;if(Math.abs(x-tunnelX(z))<1.70&&(z>47&&z<50.5||z>83.5&&z<86))continue;let a=j*nx+i,b=a+1,c=a+nx,d=c+1;idx.push(a,c,b,b,c,d)}
- let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();let m=mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:1,flatShading:true}),0,0,0,false);m.name='Continuous mountain terrain';}
- region(-174,174,-180,224,2,'middle');region(-66,72,-76,40,.75);region(-450,450,-456,456,6,true);
+ const SNOW_LINE={spring:60,summer:68,autumn:57,winter:28}[ezSeason];
+ const grass=C(SEASON_SOD[0]),moss=C(SEASON_SOD[1]),rock=C('#7e918a'),soil=C('#b0ad84'),sand=C('#cfb789'),snow=C('#e8edee');
+ const surface=groundMaterial();
+ function region(x0,x1,z0,z1,step,band){const pos=[],col=[],idx=[];let nx=Math.round((x1-x0)/step)+1,nz=Math.round((z1-z0)/step)+1;
+ for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const x=x0+i*step,z=z0+j*step;
+ // 溪滩与田野细分，四边贴合粗网格。接缝的顶点按邻格共用的边插值。
+ let h=height(x,z);
+ if(band!=='outer'){
+  const unit=band==='hills'?6:2;
+  if(i===0||i===nx-1){const lo=Math.floor(z/unit)*unit;h=mix(height(x,lo),height(x,lo+unit),(z-lo)/unit)}
+  if(j===0||j===nz-1){const lo=Math.floor(x/unit)*unit;h=mix(height(lo,z),height(lo+unit,z),(x-lo)/unit)}
+ }
+ const delta=Math.max(1,Math.round(1/step));
+ const slope=(i>=delta&&j>=delta)?Math.hypot(h-pos[pos.length-3*delta+1],h-pos[pos.length-3*nx*delta+1])/(delta*step):0;
+ const crown=noise(x*.085+11,z*.072),ridge=smooth(1.4,13,h+2*(crown-.5));
+ const c=grass.clone().lerp(moss,clamp(ridge*.81+.35*smooth(.32,1.12,slope),0,1))
+  .lerp(rock,smooth(.6,1.5,slope)*(.32+.45*crown));
+ c.lerp(soil,smooth(.5,.91,noise(x*.088+17,z*.088))*.25);
+ c.multiplyScalar(.88+.22*crown+.14*noise(x*.4,z*.4));
+ if(fallsBed(z)!==null)c.lerp(rock,(1-smooth(2.2,8.8,Math.abs(x-fallsX(z))))*.78);
+ const sl=SNOW_LINE+6*noise(x*.022+31,z*.022);
+ if(h>sl-7)c.lerp(snow,smooth(sl-5,sl+7,h)*(1-smooth(1,2.2,slope)*.57));
+ if(h<1.3)c.lerp(sand,shore(x,z)*(1-smooth(.11,.92,h+.18*(crown-.5)))*.92);
+ if(h<.1)c.lerp(color('#588478'),1-smooth(-.4,.1,h));
+ pos.push(x,h,z);col.push(c.r,c.g,c.b)}
+ for(let j=0;j<nz-1;j++)for(let i=0;i<nx-1;i++){let x=x0+(i+.5)*step,z=z0+(j+.5)*step;if(band==='outer'&&x>-174&&x<174&&z>-180&&z<234)continue;
+ if(band==='hills'&&((x>-66&&x<72&&z>-76&&z<40)||(x>-62&&x<-24&&z>40&&z<232)))continue;
+ if(Math.abs(x-tunnelX(z))<1.60&&(z>46.2&&z<50.5||z>83.5&&z<86.8))continue;let a=j*nx+i,b=a+1,c=a+nx,d=c+1;idx.push(a,c,b,b,c,d)}
+ let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();let m=mesh(g,surface,0,0,0,false);m.name='Continuous mountain terrain';
+ if(band!=='outer')terrainTiles.push({x0,z0,nx,nz,step,colors:g.attributes.color,ao:new Float32Array(nx*nz)});}
+ region(-174,174,-180,234,2,'hills');
+ region(-66,72,-76,40,.5,'plain');
+ region(-62,-24,40,232,.5,'stream');
+ region(-450,450,-456,456,6,'outer');
  const base=mesh(new T.PlaneGeometry(2200,2200),mat('#899d87'),0,-1.4,0,false);base.rotation.x=-PI/2;
  // Fine, discontinuous geological ledges retain the voxel language without staircase mountains.
  for(let i=0;i<630;i++){let x=rand(-112,112),z=rand(-115,70),h=height(x,z);if(h<7||h>56||Math.abs(x-tunnelX(z))<6&&z>43)continue;let slope=Math.hypot(height(x+1,z)-height(x-1,z),height(x,z+1)-height(x,z-1));if(slope<1.4)continue;let sx=rand(.4,1.4);prop(sx>.9?'boulder':'rock',x,h-.18,z,sx,rand(.3,.85),rand(.4,1.2),pick(['#7e9085','#82948a','#6f877c']),rand(-.14,.14))}
 }
-function makeTunnel(){const palette=['#788b87','#708580','#879792','#687d78','#919e96'],tunnelTop=z=>{let cx=tunnelX(z);return Math.max(3.25,Math.min(rawHeight(cx-3.4,z),rawHeight(cx+3.4,z))-.25)};
- for(let z=48;z<=85;z+=1.35){let cx=tunnelX(z),floor=caveFloor(z),top=tunnelTop(z),ceiling=2.58+.08*Math.sin(z*.47);box(cx,floor-.18,z,3.65,.36,1.5,'#999786','rock');
- for(let s of [-1,1]){let w=2.0+rand(0,.6);box(cx+s*(.68+w/2),floor+(top-floor)/2,z,w,top-floor,1.5,pick(palette),'rock');for(let k=0;k<3;k++)box(cx+s*(.66+rand(0,.09)),floor+.6+k*1.03,z+rand(-.2,.2),.2+rand(0,.17),.60+rand(0,.25),.8+rand(0,.4),pick(palette),'rock')}
- box(cx,ceiling+(top-.04-ceiling)/2,z,3.35,top-.04-ceiling,1.42,pick(palette),'rock');// 顶板缩 4cm/深 1.42：端面与顶面不再与两侧墙板共面打架
- if(z<53||z>80)for(let k=0;k<7;k++){let xx=cx+rand(-5.7,5.7);if(Math.abs(xx-cx)<1.60)continue;let y=height(xx,z)+rand(.1,.6),zz=z+rand(-1,1),sx=rand(.7,1.8),sy=rand(.4,1.2),sz=rand(.7,1.5),col=pick(palette),ry=rand(-.15,.15);rand(-.07,.07);prop(sx>1.1?'boulder':'rock',xx,y,zz,sx,sy,sz,col,ry)}}
- // Mouth arches: tumbled boulders stacked over the ring's outer faces and roof, leaving the passage and the camera line clear.
- for(let s of [-1,1]){const z0=s<0?48:84.45,cx=tunnelX(z0),floor=caveFloor(z0),top=tunnelTop(z0),zf=z0+s*.75;
-  for(let j=0;j<5;j++){const yb=floor+j*1.15;if(yb>top+.3)break;for(let i=-3;i<=3;i++){const n=(j*7+i+3)*2+(s+1),dx=i*2.4+(j%2)*1.2+(hash(n,1)-.5)*.5,sx=1.5+hash(n,2)*.9,sy=1.05+hash(n,3)*.55,sz=1.3+hash(n,4)*.6,zz=zf+s*(.15+hash(n,5)*.35),g=height(cx+dx,zz);let y0=yb+(hash(n,6)-.5)*.2,ax=Math.abs(dx);if(ax>4.5&&y0>g+.35)continue;if(ax<.5){if(y0<1.9)continue;if(y0<3.0)y0=2.62}else if(ax-sx/2<.95)ax=.95+sx/2;if(y0+sy<g-.3)continue;prop('boulder',cx+Math.sign(dx)*ax,y0+sy/2,zz,sx,sy,sz,palette[((n%5)+5)%5],(hash(n,7)-.5)*.7)}}
-  for(let i=-2;i<=2;i++){const n=100+i*2+s,sx=1.4+hash(n,2)*.8,sy=.9+hash(n,3)*.5;prop('boulder',cx+i*1.3+(hash(n,1)-.5)*.4,top+sy/2-.4,z0+s*(hash(n,5)-.3),sx,sy,1.2+hash(n,4)*.6,palette[((n+2)%5+5)%5],(hash(n,7)-.5)*.6)}
-  for(let i=0;i<6;i++){const n=120+i*2+s,dx=(hash(n,1)-.5)*11,zz=zf+s*(1.6+hash(n,5)*2.2),x=cx+dx;if(Math.abs(dx)<3.0)continue;const sx=1.1+hash(n,2)*1.1,sy=.9+hash(n,3)*.8,sz=1+hash(n,4)*.8,g=Math.min(height(x-sx/2,zz),height(x+sx/2,zz),height(x,zz-sz/2),height(x,zz+sz/2));prop('boulder',x,g+sy/2-.6,zz,sx,sy,sz,palette[n%5],(hash(n,7)-.5)*.6)}}
- // Small portal daylight only: no portal glow or artificial transition.
- const bounce=new T.PointLight(C('#e3ead0'),.34,10,1.5);bounce.position.set(-43,2.8,52);scene.add(bounce);
+// 顺着通道的中线放样岩壁。断面最窄处留出行人的肩宽，脚下与原有路径共用 caveFloor。
+function makeTunnel(){
+ const rock=geometryBuffer(),green=geometryBuffer();
+ const section=[[0,0],[-.42,.01],[-.63,.12],[-.77,.35],[-.73,.87],[-.85,1.24],
+  [-.91,1.70],[-.77,2.04],[-.51,2.28],[-.21,2.51],[.17,2.61],[.48,2.33],
+  [.68,2.14],[.83,1.8],[.78,1.45],[.86,.98],[.71,.48],[.69,.21],[.45,.025]];
+ const join=(A,B)=>{
+  for(let j=0;j<A.length;j++){
+   const n=(j+1)%A.length;
+   triangle(rock,A[j].p,A[n].p,B[j].p,[A[j].c,A[n].c,B[j].c]);
+   triangle(rock,A[n].p,B[n].p,B[j].p,[A[n].c,B[n].c,B[j].c]);
+  }
+ };
+ const rings=[];
+ for(let i=0;i<=72;i++){
+  const z=mix(46.98,86.12,i/72),mouth=Math.pow(Math.abs(i/36-1),12);
+  const ring=section.map(([dx,h],j)=>{
+   const r=hash(i,j),u=hash(z,j),side=Math.sign(dx);
+   const x=tunnelX(z)+dx*(1+mouth*.38)+side*(.23*(r-.42)+.13*Math.sin(z*1.4+side))*smooth(.15,1,h);
+   const y=caveFloor(z)+h+(u-.46)*(.22*smooth(.08,.77,h))+.16*mouth*h;
+   const zz=z+.37*(hash(j,z+3)-.5);
+   const tint=h<.15?'#aa9979':h<.36?'#635e4d':r>.72?'#727768':'#546468';
+   const c=C(tint).multiplyScalar((.56+.63*u)*(.60+.51*smooth(.2,1.35,h)+mouth*.50));
+   return {p:[x,y,zz],c};
+  });
+  if(i)join(rings[i-1],ring);
+  rings.push(ring);
+ }
+ // 山口两侧零散的碎石把裸露岩层与溪滩连起来，中间留给步道。
+ for(const bank of [-1,1])for(let i=0;i<85;i++){
+  const z=85.6+hash(i+4,bank)*5.9,d=1.64+hash(i,bank*7.41)*3.87;
+  const x=tunnelX(z)+bank*d,r=.21+.96*hash(i,bank*4.1);
+  const y=Math.min(height(x,z),height(x-.34*r,z),height(x+.34*r,z),height(x,z+.33*r));
+  if(y<-.25||(bank<0&&z>88.7&&d<2.4))continue;
+  // 陡岸的石笋一直落到坡脚，避免把小块孤石挂在半空。
+  if(y>1.02){
+   if(r<.57||z<86.2)continue;
+   const layers=[];
+   for(let l=0;l<=3;l++){
+    const layer=[];
+    for(let v=0;v<8;v++){
+     const a=TAU*v/8,w=(1.04+.24*hash(v,i))*(1-.17*l)*r;
+     const p=[x+Math.cos(a)*w,-.32+(y+.54+r*.41)*l/3+.28*hash(v+6,i),z+Math.sin(a)*w-.12*l];
+     layer.push({p,c:C(l>2?'#79915b':'#738177').multiplyScalar(.6+.11*l+.26*hash(v,i))});
+    }
+    if(l)join(layers[l-1],layer);
+    layers.push(layer);
+   }
+   const top=layers[3];
+   for(let j=0;j<8;j++)triangle(rock,top[j].p,top[(j+1)%8].p,[x,y+.54+r*.37,z-.32],'#82955d');
+   continue;
+  }
+  prop(r>.6?'boulder':'rock',x,y-.09,z,r*1.71,r*1.55,r*1.62,i%3?'#717e6c':'#828d76',i*1.3);
+  if(i%3===1)prop('grass',x,y+r*.46,z,.74*r,.79*r,.76*r,'#809857',i,'detail');
+ }
+ // 山口向外翻卷，再埋进地形。两侧错落的岩层沿洞口轮廓逐圈展开。
+ for(const side of [-1,1]){
+  const inner=side===1?rings[72]:rings[0],z0=side===1?86.12:46.98;
+  let prev=inner;
+  for(let k=1;k<=6;k++){
+   const ring=inner.map(({p},j)=>{
+    const r=hash(j+side,k+.58),dx=p[0]-tunnelX(z0),dy=p[1]-caveFloor(z0);
+    const x=p[0]+dx*(k*.79+r*.48)*(.85+.32*hash(j,k));
+    const y=p[1]+(dy-1.03)*(.30*k+r*.32);
+    const z=p[2]+side*(.36+.55*r+.46*Math.sin(j*7.5+k*.7)-k*k*.09);
+    const c=C(dy>2.5&&k>2?'#658054':r>.46?'#73817b':'#899384').multiplyScalar(.56+.36*r+.06*k);
+    return {p:[x,y,z],c};
+   });
+   join(prev,ring);
+   if(k===1||k===3)for(let j=4;j<=15;j++){
+    if(hash(j,k*side)<.27)continue;
+    const a=ring[j].p, n=4+Math.floor(10*hash(j*1.41,k*side));
+    const tip=Math.abs(a[0]-tunnelX(z0))<1.2?Math.min(5,n):n;
+    let stem=a;
+    for(let l=0;l<tip;l++){
+     const b=[stem[0]+.058*Math.sin(l+j),stem[1]-.096,stem[2]+side*.022];
+     const d=(l%2?1:-1)*(.19-.09*l/tip);
+     triangle(green,stem,[b[0]+d,b[1]-.094,b[2]+side*.05],b,l%3?'#547b40':'#9da83e');
+     stem=b;
+    }
+   }
+   prev=ring;
+  }
+ }
+ const stone=pigment(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1}),'passage',`
+  vec2 uv=vec2(vStone.z*.54+vStone.x*.94,vStone.y+vStone.x*.24);
+  vec3 strata=texture2D(grainMap,uv*vec2(.36,.72)).rgb-.5;
+  float seam=texture2D(grainMap,vec2(uv.x,uv.y*4.+.57*uv.x+strata.x*.37)*.112).g;
+  float moss=smoothstep(.12,.4,strata.x+.4*strata.y);
+  diffuseColor.rgb*=mix(vec3(1.),vec3(.63,.80,.48),moss);
+  diffuseColor.rgb*=.6+.52*smoothstep(.08,.33,seam)+dot(strata,vec3(.48,.30,.23));
+ `);
+ const tunnel=mesh(geometryFinish(rock),stone);
+ // 放样的法线朝向洞内，取内壁写入阴影，避免向阳的外侧出现自阴影条纹。
+ tunnel.name='才通人 · 岩隙';tunnel.material.shadowSide=T.FrontSide;
+ mesh(geometryFinish(green),new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}),0,0,0,false);
+ for(const z of [48.5,84.9]){
+  const bounce=new T.PointLight(C('#fff4ce'),1.6,8,1.5);
+  bounce.position.set(tunnelX(z),1.85,z);scene.add(bounce);
+ }
 }
+
 // 板桥两侧加扶手；颜色固定，不动 rng
 // 同一处过水只架一座桥：两条路共用航点时，后来的那条从已有桥面走过，不再自己搭一套栏杆。
 const bridgeSpans=[];let pathSeq=0;
-function path(points,width=1.35,h='#b8ac8e',fixedY=null,rails=true){const pid=++pathSeq;let p=points.map(a=>V(a[0],0,a[1])),curve=new T.CatmullRomCurve3(p),pts=curve.getPoints(Math.max(15,points.length*13)),pos=[],idx=[];for(let i=0;i<pts.length;i++){let next=pts[Math.min(i+1,pts.length-1)],prev=pts[Math.max(i-1,0)],t=next.clone().sub(prev).normalize(),perp=V(t.z,0,-t.x);for(let s of [-1,1]){let v=pts[i].clone().addScaledVector(perp,width*.5*s);let y=fixedY===null?Math.max(baseFloor(v.x,v.z),height(v.x,v.z))+.085:fixedY;pos.push(v.x,y,v.z)}if(i<pts.length-1){let j=i*2,mid=pts[i].clone().add(pts[i+1]).multiplyScalar(.5);if(fixedY===null&&height(mid.x,mid.z)<.27&&!bridgeSpans.some(b=>b.pid!==pid&&Math.hypot(mid.x-b.x,mid.z-b.z)<(width+b.w)*.5+.6)){bridgeSpans.push({pid,x:mid.x,z:mid.z,w:width});let seg=pts[i+1].clone().sub(pts[i]),len=seg.length(),n=Math.max(1,Math.ceil(len/.22)),ang=Math.atan2(seg.x,seg.z);for(let k=0;k<n;k++){let pp=pts[i].clone().lerp(pts[i+1],(k+.5)/n);box(pp.x,.72,pp.z,width+.25,.14,len/n*.94,pick(['#a89876','#988a69','#b0a07c']),'solid',0,ang);if(k===0)for(let side of [-1,1])box(pp.x+Math.cos(ang)*side*width*.37,.13,pp.z-Math.sin(ang)*side*width*.37,.11,1.15,.11,'#7d7458');if(rails&&width>=1)for(let side of [-1,1]){const ox=Math.cos(ang)*side*(width*.5+.09),oz=-Math.sin(ang)*side*(width*.5+.09);box(pp.x+ox,1.44,pp.z+oz,.06,.06,len/n*1.03,'#8a7d5e','solid',0,ang);if(k===0)box(pp.x+ox,1.115,pp.z+oz,.075,.65,.075,'#7d7458','solid',0,ang)}}}else idx.push(j,j+2,j+1,j+1,j+2,j+3)}}let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setIndex(idx);geo.computeVertexNormals();return mesh(geo,mat(h),0,0,0,false)}
+function path(points,width=1.35,h='#b8ac8e',fixedY=null,rails=true){const pid=++pathSeq;let p=points.map(a=>V(a[0],0,a[1])),curve=new T.CatmullRomCurve3(p),pts=curve.getPoints(Math.max(15,points.length*13)),pos=[],idx=[];for(let i=0;i<pts.length;i++){let next=pts[Math.min(i+1,pts.length-1)],prev=pts[Math.max(i-1,0)],t=next.clone().sub(prev).normalize(),perp=V(t.z,0,-t.x);for(let s of [-1,1]){let v=pts[i].clone().addScaledVector(perp,width*.5*s);let y=fixedY===null?Math.max(baseFloor(v.x,v.z),height(v.x,v.z))+.085:fixedY;pos.push(v.x,y,v.z)}if(i<pts.length-1){let j=i*2,mid=pts[i].clone().add(pts[i+1]).multiplyScalar(.5);if(fixedY===null&&height(mid.x,mid.z)<.27&&!bridgeSpans.some(b=>b.pid!==pid&&Math.hypot(mid.x-b.x,mid.z-b.z)<(width+b.w)*.5+.6)){bridgeSpans.push({pid,x:mid.x,z:mid.z,w:width});let seg=pts[i+1].clone().sub(pts[i]),len=seg.length(),n=Math.max(1,Math.ceil(len/.22)),ang=Math.atan2(seg.x,seg.z);
+ // 桥面转折处以承木托住相邻两排板，弯折外侧不再透出水缝。
+ box(mid.x,.655,mid.z,width+.15,.106,len+.67,'#836949','solid',0,ang);
+ for(let k=0;k<n;k++){let pp=pts[i].clone().lerp(pts[i+1],(k+.5)/n);box(pp.x,.72,pp.z,width+.25,.14,len/n*.94,pick(['#a89876','#988a69','#b0a07c']),'solid',0,ang);if(k===0)for(let side of [-1,1])box(pp.x+Math.cos(ang)*side*width*.37,.13,pp.z-Math.sin(ang)*side*width*.37,.11,1.15,.11,'#7d7458');if(rails&&width>=1)for(let side of [-1,1]){const ox=Math.cos(ang)*side*(width*.5+.09),oz=-Math.sin(ang)*side*(width*.5+.09);box(pp.x+ox,1.44,pp.z+oz,.06,.06,len/n*1.03,'#8a7d5e','solid',0,ang);if(k===0)box(pp.x+ox,1.115,pp.z+oz,.075,.65,.075,'#7d7458','solid',0,ang)}}}else idx.push(j,j+2,j+1,j+1,j+2,j+3)}}let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setIndex(idx);geo.computeVertexNormals();
+ geo.setAttribute('aTrail',new T.Float32BufferAttribute(pts.flatMap(()=>[-1,1]),1));
+ return mesh(geo,trailMaterial(h),0,0,0,false)}
 function farmPaths(){path([[-43,48],[-40,40],[-31,28],[-13,20],[7,15],[19,2],[21,-15],[20,-33],[32,-51]],1.8);path([[-47,-47],[-26,-43],[-8,-41],[12,-40],[36,-41],[53,-52]],1.3);path([[-44,-25],[-23,-26],[-8,-24],[12,-24],[30,-26],[52,-27]],1.25);path([[-44,-3],[-27,-8],[-9,-5],[6,-2],[17,-4],[43,-5]],1.1);path([[-13,20],[-16,4],[-15,-12],[-16,-26],[-10,-42]],.95);path([[7,15],[25,16],[40,16],[56,23]],1.05);path([[43,-5],[47,-15],[49,-28],[47,-42],[46,-58]],1.15);
- let outside=[];for(let z=168;z>=90;z-=6)outside.push([streamX(z)-3.7,z]);outside.push([-43,85]);path(outside,1.05,'#adad8b',null,false);// 山口外的小桥不设栏杆：桃源不是给外人修的path([[-43,86],[-43,82]],1.5,'#b1ae95',.58);
+ let outside=[];for(let z=168;z>=96;z-=6)outside.push([streamX(z)-3.7,z]);outside.push([-44,91.6],[-43,88.2],[-43,85]);path(outside,1.05,'#adad8b',null,false);// 山口外的小桥不设栏杆：桃源不是给外人修的path([[-43,86],[-43,82]],1.5,'#b1ae95',.58);
  // Footpaths cross channels only on small timber bridges.
  // Water crossings are built from the actual channel intersections in path().
 }
 function bridge(x,z,len,width,angle){let y=.83;for(let i=0;i<Math.ceil(len/.22);i++){let d=-len/2+i*.22;box(x+d*Math.cos(angle),y,z+d*Math.sin(angle),.205,.16,width,pick(['#938467','#827a60','#a09774']),'solid',0,-angle,0)}for(let s of [-1,1]){let dx=Math.cos(angle)*len*.43,dz=Math.sin(angle)*len*.43;for(let side of [-1,1])box(x+s*dx-side*Math.sin(angle)*width*.39,y-.45,z+s*dz+side*Math.cos(angle)*width*.39,.16,.95,.16,'#685f4a');} }
+// 洄水处露出一簇簇卵石，缓坡留给水草。每块石头埋进坡脚，远处也没有悬空阴影。
+function creekStones(){
+ const tones=['#52645d','#677973','#78897c','#97a390','#9d9780'];
+ const g=geometryBuffer();
+ for(const side of [-1,1])for(let i=0;i<270;i++){
+  const z=89+hash(i,side*13.1)*136;
+  const pocket=noise(z*.34,side*7);
+  if(pocket<.25)continue;
+  const w=creekWidth(z,side);
+  for(let k=0;k<7;k++){
+   const id=i*9+k;
+   const zz=z+hash(id,side*2.8)*1.7;
+   const d=w+.16+hash(id,side*3.1)*1.36;
+   const x=streamX(zz)+side*d, y=height(x,zz);
+   if(y<-.33||y>.76)continue;
+   const r=(.06+.5*Math.pow(hash(id,side*7.5),2.4))*(.6+pocket);
+   prop('rock',x,y+r*.09,zz,r*1.8,r*.94,r*1.43,tones[id%5],hash(id,side*1.6)*6.28);
+  }
+  const x=streamX(z)+side*(w+1.48),y=height(x,z);
+  if(y<.06||y>1.2)continue;
+  for(let j=0;j<22;j++){
+   const a=j*2.4, r=.52*hash(j,z),xx=x+r*Math.cos(a),zz=z+r*Math.sin(a);
+   const base=height(xx,zz)-.05,h=.14+hash(i,j)*.34;
+   const lean=.16*Math.cos(a);
+   triangle(g,[xx-.026,base,zz],[xx+.026,base,zz+.013],[xx+lean,base+h,zz+.16*Math.sin(a)],
+    [color('#47633f'),color('#628345'),color(j%3?'#c8ce6d':'#90b570')]);
+  }
+ }
+ const m=mesh(geometryFinish(g),windy(new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide}),'1.',.012,.005),0,0,0,false);
+ m.name='桃溪 · 岸草';
+}
+
 function makeWater(){reflectionTarget=new T.WebGLRenderTarget(512,512,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,format:T.RGBAFormat});reflectionCamera=new T.PerspectiveCamera();
- waterMaterial=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,fog:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),time:{value:0},waterColor:{value:C('#467f73')},skyColor:{value:C('#d4e2d5')},sunColor:{value:C('#fff4ce')},sunDir:{value:V(-.6,1,.3).normalize()},reflection:{value:reflectionTarget.texture},textureMatrix:{value:new T.Matrix4()},reflectAmount:{value:0},opacity:{value:.97},dim:{value:1}},vertexShader:`varying vec3 vWorld;varying vec4 vReflect;uniform mat4 textureMatrix;
+ waterMaterial=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,fog:true,uniforms:{...T.UniformsUtils.clone(T.UniformsLib.fog),time:{value:0},grainMap:{value:grainMap},waterColor:{value:C('#126a70')},skyColor:{value:C('#d4e2d5')},sunColor:{value:C('#fff4ce')},sunDir:{value:V(-.6,1,.3).normalize()},reflection:{value:reflectionTarget.texture},textureMatrix:{value:new T.Matrix4()},reflectAmount:{value:0},opacity:{value:.97},dim:{value:1}},vertexShader:`varying vec3 vWorld;varying vec4 vReflect;uniform mat4 textureMatrix;
  #include <fog_pars_vertex>
  void main(){vec4 world=modelMatrix*vec4(position,1.);vWorld=world.xyz;vReflect=textureMatrix*world;vec4 mvPosition=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mvPosition;
  #include <fog_vertex>
  }`,fragmentShader:`uniform float time;uniform vec3 waterColor;uniform vec3 skyColor;uniform vec3 sunColor;uniform vec3 sunDir;uniform sampler2D reflection;uniform float reflectAmount;uniform float opacity;uniform float dim;varying vec3 vWorld;varying vec4 vReflect;
  #include <fog_pars_fragment>
- void main(){vec2 q=vWorld.xz;float pondD=length(vec2((q.x+27.)/17.5,(q.y-7.)/10.5));float flow=q.y>85.?1.7:(pondD<1.14?.16:.72);float a=sin(q.x*.85+q.y*1.4+time*.52*flow),b=cos(q.x*1.7-q.y*.48-time*.66*flow);vec3 n=normalize(vec3(a*.037,1.,b*.030));vec3 v=normalize(cameraPosition-vWorld);float fres=pow(1.-max(dot(n,v),0.),3.);vec3 c=mix(waterColor,skyColor,clamp(.08+fres*.18+(1.-dim)*1.15,0.,1.));vec2 uv=vReflect.xy/vReflect.w+vec2(a,b)*.0017;vec3 refl=texture2D(reflection,uv).rgb;c=mix(c,refl,reflectAmount*(.22+fres*.48));float shine=pow(max(dot(reflect(-sunDir,n),v),0.),190.);c+=sunColor*shine*.55;float ripple=pow(max(0.,sin(q.x*.7+q.y*1.9+time*.45)),38.);c+=skyColor*ripple*.045;c*=dim;float edge=0.;if(q.y<40.&&pondD<1.2)edge=smoothstep(.77,1.09,pondD);if(q.y>85.){float cx=-43.+6.6*sin((q.y-87.)*.051)+2.2*sin((q.y-87.)*.097);edge=smoothstep(.50,1.05,abs(q.x-cx)/(2.05+.4*sin(q.y*.077)));}gl_FragColor=vec4(c,mix(opacity,.70,edge));
+ uniform sampler2D grainMap;
+ void main(){
+  vec2 q=vWorld.xz;
+  float pondD=length(vec2((q.x+27.)/17.5,(q.y-7.)/10.5));
+  bool creek=q.y>85.;
+  float flow=creek?1.35:(pondD<1.14?.16:.72);
+  float t=time*flow;
+  float cx=-43.+6.6*sin((q.y-87.)*.051)+2.2*sin((q.y-87.)*.097);
+  float edge=creek?smoothstep(.84,2.95,abs(q.x-cx)):smoothstep(.58,1.,pondD)*(1.-smoothstep(1.04,1.3,pondD));
+  // 水纹随涧道走，远处细波自然滤掉，保留大块倒影。
+  vec2 drift=q+vec2(.16*sin(q.y*.72-time*.45),-.28*t);
+  vec3 wind=texture2D(grainMap,drift*.080+vec2(0.,-.004*time)).rgb-.5;
+  vec3 wave=texture2D(grainMap,q*vec2(.065,.26)+vec2(.012*time,-.035*t)+wind.r*.071).rgb-.5;
+  vec3 fine=texture2D(grainMap,q*vec2(.28,.49)+vec2(-.02*time,-.06*t)+wave.rg*.046).rgb-.5;
+  vec2 tilt=wind.rg*.13+wave.gr*.133+fine.rg*.08;
+  vec3 n=normalize(vec3(tilt.x,1.,tilt.y));
+  vec3 v=normalize(cameraPosition-vWorld);
+  float fres=pow(1.-clamp(dot(n,v),0.,1.),3.);
+  float sunlit=clamp(.5+.52*sunDir.y,0.,1.);
+  float shallows=clamp(edge*.71+wind.r*.35+.18,0.,1.);
+  vec3 bed=mix(waterColor,vec3(.14,.49,.34),shallows);
+  vec3 c=mix(bed,skyColor,clamp(.04+fres*.23+wave.r*.055,0.,.42));
+  // 投影越界时平滑回退到天色，轻量模式和高处的两级潭水不采样反射贴图。
+  if(reflectAmount>.0&&vReflect.w>.0){
+   vec2 uv=vReflect.xy/vReflect.w+tilt*vec2(.075,.139);
+   vec2 b=min(uv,1.-uv);
+   float inside=smoothstep(.0,.045,min(b.x,b.y));
+   vec3 refl=texture2D(reflection,clamp(uv,vec2(.001),vec2(.999))).rgb;
+   c=mix(c,refl,inside*reflectAmount*(.28+.60*fres));
+  }
+  float shine=pow(max(dot(reflect(-sunDir,n),v),0.),150.);
+  float fleck=smoothstep(.38,.59,wave.g*.67+fine.r+fine.g*.24);
+  c+=sunColor*(shine*.74+fleck*(.13+fres*.53)*sunlit);
+  c+=vec3(.085,.17,.135)*edge*smoothstep(.28,.46,wind.g+wave.r*.41);
+  gl_FragColor=vec4(c*dim,mix(opacity,.74,edge));
+
  #include <tonemapping_fragment>
  #include <encodings_fragment>
  #include <fog_fragment>
  }`});
- let pp=[];for(let i=0;i<80;i++){let a=i/80*TAU,r=1+.085*Math.sin(a*3)+.04*Math.cos(a*5);pp.push([-27+17.5*r*Math.cos(a),7+10.5*r*Math.sin(a)])}const pond=mesh(polyGeo(pp,.04),waterMaterial,0,0,0,false);pond.renderOrder=3;waterMeshes.push(pond);
- function ribbon(points,width){let pos=[],idx=[];for(let i=0;i<points.length;i++){let a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);let w=typeof width==='function'?width(points[i][1]):width;for(let s of [-1,1])pos.push(points[i][0]+dz/len*w*.5*s,.045,points[i][1]-dx/len*w*.5*s);if(i<points.length-1){let j=i*2;idx.push(j,j+1,j+2,j+1,j+3,j+2)}}let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();let m=mesh(g,waterMaterial,0,0,0,false);m.renderOrder=3;waterMeshes.push(m)}
- for(let c of channels){let ps=[];for(let i=1;i<c.p.length;i++)for(let j=0;j<12;j++){let t=j/12;ps.push([mix(c.p[i-1][0],c.p[i][0],t),mix(c.p[i-1][1],c.p[i][1],t)])}ps.push(c.p[c.p.length-1]);ribbon(ps,c.w)}let ext=[];for(let z=88;z<=232;z+=.8)ext.push([streamX(z),z]);ribbon(ext,z=>(2.05+.4*Math.sin(z*.077))*2);// 溪身各处的半宽，加倍成全宽交给 ribbon
+ let pp=[];for(let i=0;i<80;i++){let a=i/80*TAU,r=1.14*(1+.085*Math.sin(a*3)+.04*Math.cos(a*5));pp.push([-27+17.5*r*Math.cos(a),7+10.5*r*Math.sin(a)])}const pond=mesh(polyGeo(pp,.04),waterMaterial,0,0,0,false);pond.renderOrder=3;waterMeshes.push(pond);
+ function ribbon(points,width){let pos=[],idx=[];for(let i=0;i<points.length;i++){let a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);let w=width;for(let s of [-1,1])pos.push(points[i][0]+dz/len*w*.5*s,.045,points[i][1]-dx/len*w*.5*s);if(i<points.length-1){let j=i*2;idx.push(j,j+1,j+2,j+1,j+3,j+2)}}let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();let m=mesh(g,waterMaterial,0,0,0,false);m.renderOrder=3;waterMeshes.push(m)}
+ for(let c of channels){let ps=[];for(let i=1;i<c.p.length;i++)for(let j=0;j<12;j++){let t=j/12;ps.push([mix(c.p[i-1][0],c.p[i][0],t),mix(c.p[i-1][1],c.p[i][1],t)])}ps.push(c.p[c.p.length-1]);ribbon(ps,c.w+2.1)}
+ // 水面延至草坡下面，水陆交线由地形决定。溪流急转处也要盖住两岸之间的河床。
+ const ext=[];for(let z=87;z<=232;z+=.5)ext.push([streamX(z),z]);ribbon(ext,11);
  // Submerged stones, shore fragments, young reeds — three-dimensional, not decals.
  for(let i=0;i<185;i++){let a=rand(0,TAU),r=rand(.94,1.15),x=-27+17.5*Math.cos(a)*r,z=7+10.5*Math.sin(a)*r;let y=height(x,z);prop('rock',x,y+rand(.08,.2),z,rand(.25,.8),rand(.16,.40),rand(.25,.6),pick(['#8a9680','#a0a58c','#717f74']),rand(-.7,.7));if(i%3===0&&y>.04)reeds(x,z,y)}
  for(let z=91;z<195;z+=1.7){for(let s of [-1,1]){let x=streamX(z)+s*rand(2.1,3.1);prop('rock',x,height(x,z)+.12,z,rand(.3,.75),rand(.20,.40),rand(.25,.60),pick(['#8d998b','#a3aa96','#687f74']),rand(-.3,.3));
   const w=2.05+.4*Math.sin(z*.077);for(let k=0;k<3;k++){let r=hash(z*1.9+k,s*3+k),xx=streamX(z)+s*(w+.15+r*2.2),zz=z+(hash(k,z+s)-.5)*1.6,y=height(xx,zz);if(y>.1&&y<1.3)prop('rock',xx,y+.03,zz,.12+r*.22,.06+r*.1,.12+r*.2,['#9aa593','#aab08f','#7f8d81'][k],r*6)}
   let r=hash(z*.7,s);if(r<.3){let xx=streamX(z)+s*(w+.1+r*2.5),y=height(xx,z);if(y>.1)reedClump(xx,z,y,r)}}}
+ creekStones();
  for(let c of channels)for(let i=1;i<c.p.length;i++){let a=c.p[i-1],b=c.p[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[1]-a[1])/len,nz=(a[0]-b[0])/len;for(let t=.6;t<len;t+=1.2)for(let s of [-1,1]){let r=hash(a[0]*3+t,a[1]*3+s),d=c.hw+.25+r*1.3,x=mix(a[0],b[0],t/len)+nx*d*s,z=mix(a[1],b[1],t/len)+nz*d*s,y=height(x,z);if(y<.15||y>1.2)continue;if(r<.22)reedClump(x,z,y,r*3);else prop('rock',x,y+.03,z,.1+r*.22,.06+r*.1,.1+r*.2,['#9aa593','#aab08f','#7f8d81'][Math.floor(r*3)],r*6)}}
  // Narrow, working landing for drawing water.
  for(let i=0;i<9;i++)box(-12.3,.66,8+i*.24,3.1,.12,.22,pick(['#9c8f70','#867b60']));for(let x of [-13.5,-11.1])for(let z of [8,9.7])box(x,.10,z,.17,1.05,.17,'#746b53');
@@ -684,7 +1011,9 @@ function dimUnlit(){const k=1-nightValue*.82,f=scene.fog.color,mx=Math.max(f.r,f
  for(const m of unlit)m.color.copy(m.userData.dayColor).multiply(nightTint).multiplyScalar(k);
  if(fallMaterial)fallMaterial.uniforms.dim.value.copy(nightTint).multiplyScalar(k)}
 // 高处的潭水不能用湖面的反射矩阵，另开一份材质，只去掉反射。
-function highWaterMat(){const m=waterMaterial.clone();m.uniforms.reflectAmount.value=0;m.uniforms.opacity.value=.93;return m}
+function highWaterMat(){const m=waterMaterial.clone();
+ // 上潭不反射。材质克隆出的离屏目标不能作为普通图像上传。
+ m.uniforms.reflection.value=null;m.uniforms.grainMap.value=grainMap;m.uniforms.reflectAmount.value=0;m.uniforms.opacity.value=.93;return m}
 // 沿涧铺一条水面：从涧心向两侧探到真实岸线为止。
 function fallsWater(z0,z1,step,mat,maxW){const pos=[],idx=[],nn=Math.max(1,Math.round(Math.abs(z1-z0)/step));
  for(let i=0;i<=nn;i++){const z=z0+(z1-z0)*i/nn,cxx=fallsX(z),sf=fallsSurf(z);let l=.25,r=.25;const ok=xx=>{const hh=height(xx,z);return hh<sf-.04&&hh>sf-2.4};
@@ -861,7 +1190,21 @@ function house(x,z,w,d,a=0,thatched=false,variant=0){houseBoxes.push([x,z,w,d,a]
  for(let yy=0;yy<rise;yy+=.20){let ww=w*(1-yy/rise);for(let sz of [-1,1])B(0,eave+yy+.095,sz*(d/2-.12),ww,.20,.25,wall)}
  // A plain double-pitched roof. Small course-by-course blocks, no shrine-like finials.
  let tile=thatched?.32:.34,N=Math.ceil((w/2+.48)/tile),dz=thatched?.40:.34;for(let side of [-1,1])for(let j=0;j<N;j++){let xx=side*(j+.5)*tile,yy=eave+rise-(j+.5)*tile*(rise/(w/2+.48));let roofSlope=-side*Math.atan(rise/(w/2+.48));for(let zz=-d/2-.52;zz<d/2+.60;zz+=dz){B(xx,yy,zz,tile*1.14,thatched?.23:.12,dz*1.06,pick(thatched?['#b5a070','#bdab7a','#a49164','#c1ad7b']:['#68776f','#6d7970','#748077','#65746e','#788277']),'solid',0,0,roofSlope)}}
- B(0,eave+rise+.045,0,.31,.20,d+1.15,thatched?'#a68e5b':'#69766c');
+  // 瓦垄从屋脊顺坡铺到檐口，檐下的枋木和出头椽承托两坡。
+ const pitch=Math.atan2(rise,w/2+.48);
+ for(const s of [-1,1]){
+  const e=s*(w/2+.47);
+  B(e,eave-.015,0,.13,.18,d+1.32,thatched?'#927142':'#544739');
+  for(const end of [-1,1]){
+   BM([0,eave+rise-.045,end*(d/2+.57)],[e,eave-.045,end*(d/2+.57)],.135,'#664d36');
+  }
+  if(!thatched)for(let zz=-d/2-.44;zz<=d/2+.61;zz+=.32){
+   B(e/2,eave+rise*.5+.078,zz,Math.hypot(e,rise)+.04,.064,.081,'#515f5f','solid',0,0,-s*pitch);
+   B(e-s*.12,eave-.15,zz,.45,.075,.10,'#725436','solid',0,0,-s*pitch);
+  }
+ }
+ B(0,eave+rise+.086,0,.31,.23,d+1.34,thatched?'#977c4c':'#4c5b5b');
+
  // Roof beams, the deep shadow of the doorway, and timber lattice windows.
  const doorX=-w*.11,doorZ=d/2+.023;if(!(x===19&&z===-18))B(doorX,y+1.03,doorZ,1.18,2.05,.075,'#3f4337');else B(doorX-.73,y+1.04,doorZ+.48,.075,2.00,1.03,'#766046');B(doorX+.55,y+1.03,doorZ+.055,.20,2.05,.09,'#83694e');B(doorX-.57,y+1.03,doorZ+.055,.12,2.15,.10,wood);B(doorX,y+2.11,doorZ+.07,1.33,.15,.14,wood);
  for(let wx of [-w*.34,w*.32]){if(Math.abs(wx-doorX)<1.05)continue;B(wx,y+1.68,d/2+.048,1.13,.89,.055,'#454c3e');for(let v of [-.36,0,.36])B(wx+v,y+1.68,d/2+.1,.05,.93,.07,'#8e7b59');for(let v of [-.39,0,.39])B(wx,y+1.68+v,d/2+.11,1.17,.05,.08,'#8e7b59');
@@ -1004,7 +1347,7 @@ function agriculture(){
  field(16,-10,4.4,6.0,-.05,'veg');fence([[13.4,-13.4],[18.6,-13.4],[18.6,-6.6]],.62);
  field(26,-26,5.0,6.0,.07,'veg');fence([[23.2,-29.3],[28.8,-29.3],[28.8,-22.7]],.64);
  // 李园在村东高爽处；杏枣三两株散在各家墙外。
- orchard(35,-11,3,3,3.8,'plum',.12);
+ orchard(43.5,-12,3,3,3.6,'plum',.12);
  pens();
  fruitTree(16.5,-22.2,1.02,'apricot');fruitTree(26.2,-44.8,.95,'jujube');fruitTree(47.4,-45.6,1.05,'apricot');fruitTree(4.2,-43.1,.92,'jujube');fruitTree(50.6,-16.4,1.0,'plum');
 }
@@ -1040,6 +1383,13 @@ function blossomGeometry(detail){
  for(let k=0;k<5;k++){
   const a=k*TAU/5+.16,ca=Math.cos(a),sa=Math.sin(a),shape=[[0,.06,.10],[-.30,.15,.25],[-.44,.23,.53],[-.37,.34,.82],[-.19,.39,.96],[0,.36,.89],[.20,.40,.98],[.39,.32,.80],[.43,.21,.51],[.27,.14,.26]];
   const trans=p=>[p[0]*ca+p[2]*sa,p[1]*(1+.10*Math.cos(k*2)),p[2]*ca-p[0]*sa];
+  if(!detail){
+   // 中景仍保留五瓣和深色花心，省去近景才分辨得出的细分与花蕊。
+   for(const [j,n]of [[0,2],[2,3],[3,5],[5,7],[7,8],[8,0]]){
+    triangle(g,trans([0,.14,.41]),trans(shape[j]),trans(shape[n]),[inner,j?outer:inner,n?outer:inner]);
+   }
+   continue;
+  }
   let center=trans([0,.13,.46]);
   for(let j=0;j<shape.length;j++){
    let p=shape[j],n=shape[(j+1)%shape.length];const tint=v=>inner.clone().lerp(outer,smooth(.07,.58,v[2])).lerp(rim,smooth(.70,.98,v[2])*.48);
@@ -1048,7 +1398,7 @@ function blossomGeometry(detail){
  }
  for(let k=0;k<9;k++){let a=k*TAU/9,b=(k+1)*TAU/9;triangle(g,[0,.11,0],[.20*Math.cos(a),.10,.20*Math.sin(a)],[.20*Math.cos(b),.10,.20*Math.sin(b)],'#bd3f64')}
  if(detail){
-  for(let k=0;k<12;k++){let a=k*TAU/12,rr=.10+.035*(k%3),end=[Math.cos(a)*rr*1.9,.40+.05*Math.sin(k*3.7),Math.sin(a)*rr*1.9];tubeInto(g,[[Math.cos(a)*.07,.11,Math.sin(a)*.07],end],[.010,.007],['#efb4a1','#f8dcbe'],3);octaInto(g,end,.031,k%3?'#efcc72':'#f5e0a6')}
+  for(let k=0;k<7;k++){let a=k*TAU/7,rr=.10+.035*(k%3),end=[Math.cos(a)*rr*1.9,.40+.05*Math.sin(k*3.7),Math.sin(a)*rr*1.9];tubeInto(g,[[Math.cos(a)*.07,.11,Math.sin(a)*.07],end],[.010,.007],['#efb4a1','#f8dcbe'],3);octaInto(g,end,.031,k%3?'#efcc72':'#f5e0a6')}
   tubeInto(g,[[0,.10,0],[.014,.52,.01]],[.014,.009],['#c0b277'],4);octaInto(g,[.014,.52,.01],.025,'#c1b986');
  }
  return geometryFinish(g)
@@ -1073,6 +1423,11 @@ function botanicalInstances(geo,mat,items){
 }
 function botanicalPose(pos,normal,size,spin=0){dummy.position.copy(pos);dummy.quaternion.setFromUnitVectors(V(0,1,0),normal.clone().normalize());dummy.quaternion.multiply(new T.Quaternion().setFromAxisAngle(V(0,1,0),spin));dummy.scale.setScalar(size);dummy.updateMatrix();return dummy.matrix.clone()}
 function peach(x,z,scale=1,full=true){
+ // 树根留在河谷的缓坡，不沿陡直崖面向上排。
+ if(z>90&&height(x,z)>2.7){
+  const cx=streamX(z);
+  x=cx+Math.sign(x-cx)*(5.6+hash(x,z)*1.1);
+ }
  initBotany();if(z<87)return; // The flowering wood belongs outside; the interior is mulberry and bamboo.
  const y=Math.max(.39,height(x,z)),g=new T.Group();g.position.set(x,y,z);g.scale.setScalar(scale);g.name='桃树 · 分叉老枝与五瓣花';scene.add(g);peachRoots.push([x,y,z,scale]);
  const wood=geometryBuffer(),flowers=[],buds=[],leaves=[],sources=[],lean=rand(-.35,.35),rot=rand(0,TAU),bark=['#665345','#79604d','#89715e','#715748','#957c63'];
@@ -1126,14 +1481,17 @@ function meadowExtras(){
  }
  const m=new T.Mesh(geometryFinish(grass),new T.MeshStandardMaterial({vertexColors:true,roughness:1,side:T.DoubleSide}));m.receiveShadow=true;scene.add(m);
  // Rocks and a branch frame the default inner-valley view, without inventing an interior peach orchard.
- const rocks=[[-44.8,28.8,3.4,5.4,3.0],[-45.3,31.5,2.3,3.8,2.5],[-31.2,40,3.1,5.2,2.6],[-44,32.6,1.8,2.6,2.1]];
- const rockMat=new T.MeshStandardMaterial({vertexColors:true,roughness:1}),rockCols=[C('#66766a'),C('#7c8c7b'),C('#8d9a86'),C('#7f9a6f')];
+ const rocks=[[-47.4,28.8,2.3,1.95,2.6],[-46.1,31.5,1.8,1.1,2.2],[-31.2,40,2.4,1.25,1.8],[-44,32.6,1.4,.72,1.7]];
+ const rockMat=pigment(new T.MeshStandardMaterial({vertexColors:true,roughness:1}),'moss',`
+  vec3 chip=texture2D(grainMap,vStone.xz+vStone.y*vec2(.3,.9)).rgb;
+  diffuseColor.rgb*=.58+.61*chip.r+.26*chip.g;
+ `),rockCols=[C('#66766a'),C('#7c8c7b'),C('#8d9a86'),C('#7f9a6f')];
  for(let [x,z,sx,sy,sz]of rocks){let y=height(x,z);const g=new T.IcosahedronGeometry(1,2),p=g.attributes.position,v=V(),col=[];
   for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);let k=1+(noise(v.x*2.4+x,v.z*2.4+z)-.5)*.42+(noise(v.y*3.3+z,v.x*3.3-x)-.5)*.22;v.multiplyScalar(k);if(v.y<-.15)v.y=-.15+(v.y+.15)*.55;p.setXYZ(i,v.x,v.y,v.z)}
   g.computeVertexNormals();const n=g.attributes.normal;for(let i=0;i<p.count;i+=3){let up=n.getY(i),f=hash(i*.37+x,z-i*.11),c=rockCols[up>.55&&f>.35?3:up>.2?2:f>.6?1:0].clone().multiplyScalar(.9+f*.2);for(let k=0;k<3;k++)col.push(c.r,c.g,c.b)}
   g.setAttribute('color',new T.Float32BufferAttribute(col,3));const m=new T.Mesh(g,rockMat);m.position.set(x,y+sy*.46,z);m.scale.set(sx,sy,sz);m.rotation.set(.12,rand(0,TAU),-.08);m.castShadow=m.receiveShadow=true;scene.add(m);solids.push({x,z,r:Math.max(sx,sz)*.96,h:y+sy*1.5});
   for(let k=0;k<7;k++){let a=hash(k+x,z)*TAU,r=hash(k*3,x+z)*.5,bx=x+Math.cos(a)*(sx*.9+.3+r),bz=z+Math.sin(a)*(sz*.9+.3+r),by=height(bx,bz),w=.5+r*.6;if(k<4)prop('grass',bx,by+w*.5,bz,w,w*.9,w,['#6f8a5c','#7c9866','#889f6c'][k%3],a,'detail');else prop('rock',bx,by+.06,bz,.25+r*.5,.14+r*.2,.22+r*.4,['#8d998b','#a3aa96','#7f8d81'][k%3],a)}}
- mulberry(-50.2,27,1.95);mulberry(-27.6,43.8,1.6);
+ mulberry(-48,30,2.45);mulberry(-30,40,2.15);
 }
 function makeBlossomWeather(){
  initBotany();const pm=new T.MeshStandardMaterial({vertexColors:true,roughness:.80,side:T.DoubleSide,emissive:C('#773648'),emissiveIntensity:.055});
@@ -1153,7 +1511,7 @@ function updateBlossomWeather(t){
  botanicalState.time=t;
  const gust=.38+.62*Math.pow(.5+.5*Math.sin(t*.39),3);
  for(let i=0;i<peachTrees.length;i++){
-  const a=peachTrees[i],d=camera.position.distanceTo(a.g.position);a.g.visible=d<210;
+  const a=peachTrees[i],d=camera.position.distanceTo(a.g.position);a.g.visible=d<(quality==='high'?142:102);
   if(!a.g.visible)continue;
   a.g.rotation.z=reduced?0:.0019*gust*Math.sin(t*.68+a.z*.022);a.g.rotation.x=reduced?0:.0013*Math.sin(t*.53+a.phase);
   a.hi.visible=d<(quality==='high'?8:5);a.mid.visible=!a.hi.visible&&d<(quality==='high'?30:18);a.lo.visible=!a.hi.visible&&!a.mid.visible;a.budMesh.visible=d<30;
@@ -1179,6 +1537,7 @@ function updateBlossomWeather(t){
 }
 
 function mulberry(x,z,s=1){
+ settle(x,z,2.3*s,2.3*s,.42);
  const y=height(x,z),g=geometryBuffer(),bark=['#756549','#817055','#6f6049'],leaves=['#426449','#527b50','#668b54','#799b5e','#8eaa71'];
  tubeInto(g,[[x,y-.1,z],[x+.05*s,y+1.2*s,z+.04*s],[x+.13*s,y+2.4*s,z]],[.23*s,.17*s,.10*s],bark,12);
  for(let j=0;j<7;j++){const a=j*TAU/7+rand(-.25,.25),len=rand(1.0,1.8)*s,ep=[x+Math.cos(a)*len,y+rand(2.8,3.7)*s,z+Math.sin(a)*len];tubeInto(g,[[x+.08*s,y+1.6*s,z],[mix(x,ep[0],.55),y+2.5*s,mix(z,ep[2],.55)],ep],[.10*s,.063*s,.018*s],bark,9);clumpInto(g,ep,rand(.78,1.05)*s,leaves,2)}
@@ -1186,6 +1545,7 @@ function mulberry(x,z,s=1){
  mulberryMat=mulberryMat||new T.MeshStandardMaterial({vertexColors:true,roughness:.9,side:T.DoubleSide});const m=mesh(geometryFinish(g),mulberryMat);m.name='桑树 · 自然分枝与层叠叶簇';
 }
 function fruitTree(x,z,s=1,kind='plum'){
+ settle(x,z,1.77*s,1.83*s,.45);
  const K=FRUITS[kind],y=height(x,z),g=geometryBuffer(),bark=['#6f5e46','#7b6a50','#655743'];
  const pal=ezSeason==='winter'?['#6b6450','#79715a','#635d4c']:ezSeason==='autumn'?K.fall:K.leaf,cs=ezSeason==='winter'?.42:1;
  tubeInto(g,[[x,y-.1,z],[x+.04*s,y+.85*s,z+.03*s],[x+.09*s,y+1.5*s,z]],[.17*s,.125*s,.085*s],bark,10);
@@ -1236,8 +1596,13 @@ function clumpInto(g,p,r,cols,detail){
   return;
  }
  // Nearby mulberries are made of individual overlapping leaves, with light between them.
- const count=190;
- for(let i=0;i<count;i++){const y=1-2*(i+.5)/count,a=i*2.399963+phase,ring=Math.sqrt(1-y*y),rad=r*(.65+.30*hash(i,phase)),dir=V(Math.cos(a)*ring,y,Math.sin(a)*ring),center=[p[0]+dir.x*rad,p[1]+dir.y*rad*.76,p[2]+dir.z*rad],length=r*(.34+.12*hash(i+7,phase));leafInto(g,center,V(Math.cos(a+.65),.14+.16*y,Math.sin(a+.65)),length,length*.38,cols[Math.min(cols.length-1,Math.floor((y*.5+.5)*cols.length))])}
+ volume(p,r*.68,1);
+ for(let k=0;k<4;k++){
+  const a=k*1.57+phase;
+  volume([p[0]+Math.cos(a)*r*.51,p[1]+r*.17*Math.sin(a*2),p[2]+Math.sin(a)*r*.51],r*.43,0)
+ }
+ const count=104;
+ for(let i=0;i<count;i++){const y=1-2*(i+.5)/count,a=i*2.399963+phase,ring=Math.sqrt(1-y*y),rad=r*(.65+.30*hash(i,phase)),dir=V(Math.cos(a)*ring,y,Math.sin(a)*ring),center=[p[0]+dir.x*rad,p[1]+dir.y*rad*.76,p[2]+dir.z*rad],length=r*(.34+.12*hash(i+7,phase));leafInto(g,center,V(Math.cos(a+.65),.18+.54*y+.8*(hash(i,phase+1)-.5),Math.sin(a+.65)),length,length*.38,cols[Math.min(cols.length-1,Math.floor((y*.5+.5)*cols.length))])}
 }
 function woodlandVariant(far){
  const g=geometryBuffer(),bark=['#5b6550','#66705a','#4f5946'],leaf=['#46655a','#527664','#597966','#65816b','#718b70','#78927a','#86a085'],lean=rand(-.25,.25),rot=rand(0,TAU),h=rand(3.4,4.4),boughs=far?4:7,clumps=[];
@@ -1247,8 +1612,64 @@ function woodlandVariant(far){
  clumps.push([[lean,h+.2,0],rand(1.2,1.7)]);for(const [p,r] of clumps)clumpInto(g,p,r,leaf,far?0:1);
  return geometryFinish(g)
 }
+// 林冠在山腰连成片，树荫用下层的深色枝叶表现。整片林子共享少量几何体。
+const groveShapes=[];let groveMat;
+function groveShape(variant){
+ if(groveShapes[variant])return groveShapes[variant];
+ const g=geometryBuffer();
+ const stem=['#534f40','#575843','#76614a'];
+ const leaves=ezSeason==='autumn'?['#415442','#688759','#a7a455']:
+  ezSeason==='winter'?['#294a4a','#416553','#789178']:['#1b4846','#397359','#83a95c'];
+ tubeInto(g,[[0,-.55,0],[.13,1.4,0],[.08,2.9,.23]],[.24,.13,.06],stem,5);
+ if(!crownSources.has(0))crownSources.set(0,new T.IcosahedronGeometry(1,0));
+ const p=crownSources.get(0).attributes.position;
+ for(let j=0;j<6;j++){
+  const a=2.4*j+variant,b=j===5?0:.96;
+  const x=b*Math.cos(a),z=b*Math.sin(a),y=1.7+j*.29+hash(variant,j)*.55;
+  const r=.96+hash(j,variant)*.56;
+  for(let i=0;i<p.count;i++){
+   const dx=p.getX(i),dy=p.getY(i),dz=p.getZ(i),k=r*(.84+.36*hash(dy+j,dx+dz));
+   const c=color(leaves[0]).clone().lerp(color(leaves[1]),smooth(-1,.3,dy));
+   c.lerp(color(leaves[2]),smooth(.1,1,dy)*(.45+.55*hash(j,variant)));
+   g.p.push(x+k*dx,y+k*dy*.82,z+k*dz);g.c.push(c.r,c.g,c.b);
+   g.n.push(...V(dx,dy+.7,dz).normalize().toArray());
+  }
+ }
+ const geo=windAttr(geometryFinish(g));
+ if(!groveMat)groveMat=pigment(new T.MeshStandardMaterial({vertexColors:true,roughness:1}),'canopy',`
+   vec3 mass=texture2D(grainMap,vStone.xz*.38+vStone.y*vec2(.14,.27)).rgb;
+   float glade=smoothstep(.32,.76,mass.r*.50+mass.g*.34+mass.b*.16);
+   diffuseColor.rgb*=vec3(.80,.87,.83)+glade*vec3(.57,.45,.31);
+  `);
+ geo.userData.mat=groveMat;
+ return groveShapes[variant]=geo;
+}
+function groves(){
+ // 低处聚成林，上部只留几丛，溪道、山口与瀑布留空。
+ const tints=['#e2ede2','#a3ccc5','#f3eaa9','#86b6b0','#f0f4f1'];
+ for(let i=0;i<8400;i++){
+  const x=-119+234*hash(12.73,i),z=-133+356*hash(22.88,i);
+  const patch=noise(x*.054,z*.054);
+  if(patch<.29||Math.hypot(x/85,(z+14)/89)<.80)continue;
+  if(z>84&&Math.abs(x-streamX(z))<14||z>42&&z<90&&Math.abs(x+43)<10)continue;
+  if(fallsBed(z)!==null&&Math.abs(x-fallsX(z))<7)continue;
+  const h=height(x,z);
+  if(h<1.86||h>34||patch<.34+.46*smooth(8,32,h))continue;
+  const variant=i%2;
+  for(let j=0;j<3;j++){
+   const angle=j*2.08+3.1*hash(i,4),xx=x+Math.sin(angle)*2.4,zz=z+Math.cos(angle)*2.4,yy=height(xx,zz);
+   if(yy<1.38||Math.abs(h-yy)>2.4||zz>87&&Math.abs(xx-streamX(zz))<13)continue;
+   const size=(.51+.58*hash(i,j+.2))*(1-.42*smooth(9,29,h));
+   dummy.position.set(xx,yy-.38,zz);dummy.rotation.set(0,angle,0);dummy.scale.set(size,size*(.74+.68*hash(j,i)),size);dummy.updateMatrix();
+   settle(xx,zz,size*3.5,size*3.6,.62);
+   kitItem('crown'+variant,'distant',groveShape(variant),xx,zz,color(tints[(i+j)%5]));
+  }
+ }
+}
+
 function woodlandTree(x,z,s=1,far=false){let y=height(x,z);if(y<1.2||y>85)return;if(!woodlandVariants)woodlandVariants=ez.near?ez:{near:[0,1,2,3].map(()=>woodlandVariant(false)),far:[0,1].map(()=>woodlandVariant(true))};
- const set=far?'far':'near',v=Math.floor(rand(0,woodlandVariants[set].length)),k=s;
+ settle(x,z,s*2.7,s*2.46,.56);
+ const set=far||y>9||z<-80||Math.abs(x)>76?'far':'near',v=Math.floor(rand(0,woodlandVariants[set].length)),k=s;
  dummy.position.set(x,y,z);dummy.rotation.set(0,rand(0,TAU),0);dummy.scale.set(k*rand(.9,1.1),k,k*rand(.9,1.1));dummy.updateMatrix();
  kitItem(set+':'+v,far?'distant':'leaf',woodlandVariants[set][v],x,z,C(ezTint[Math.floor(hash(x,z)*ezTint.length)]).multiplyScalar(rand(.82,1.06)))}
 // Instances are stored per 42-unit cell in cell-local space, like flush(), so distance culling sees the same positions.
@@ -1285,9 +1706,9 @@ const ez={},ezSeasons={
  * 结了果反而不是渔人所见了。 */
 const peachWear={bloom:true,s:1,wear:['#ffffff','#fff0f0','#ffe1e7','#f5cfda'],budS:1,bud:['#bc5371','#ca6d83','#d88191'],leaf:'#8aa463'},blossomSeason=true;
 function ezOptions(seed,leaf,far){const L=30;return{seed,type:'deciduous',bark:{textured:false},
- branch:{levels:2,angle:{1:55,2:50},children:{0:far?3:4,1:far?2:3},force:{direction:{x:0,y:1,z:0},strength:-.01},gnarliness:{0:.08,1:.12,2:.15},length:{0:L,1:L*.55,2:L*.3},radius:{0:L*.045,1:L*.028,2:L*.018},
-  sections:{0:far?4:6,1:far?3:4,2:3},segments:{0:far?4:6,1:far?3:4,2:3},start:{1:.45,2:.3},taper:{0:.6,1:.6,2:.7}},
- leaves:{type:leaf,billboard:far?'single':'double',angle:45,count:Math.round((far?10:20)*(ezS.leaves||1)),start:.15,size:L*.2,sizeVariance:.35}}}
+ branch:{levels:2,angle:{1:55,2:50},children:{0:far?2:4,1:far?2:3},force:{direction:{x:0,y:1,z:0},strength:-.01},gnarliness:{0:.08,1:.12,2:.15},length:{0:L,1:L*.55,2:L*.3},radius:{0:L*.045,1:L*.028,2:L*.018},
+  sections:{0:far?3:5,1:far?2:3,2:2},segments:{0:far?3:5,1:far?3:4,2:3},start:{1:.45,2:.3},taper:{0:.6,1:.6,2:.7}},
+ leaves:{type:leaf,billboard:far?'single':'double',angle:45,count:Math.round((far?6:12)*(ezS.leaves||1)),start:.15,size:L*(far?.31:.255),sizeVariance:.35}}}
 function ezMaterial(tex){const img=tex.image,w=img.width,h=img.height,c=document.createElement('canvas');c.width=w;c.height=h+8;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,8);x.drawImage(img,0,8);
  const d=x.getImageData(0,8,w,h),p=d.data,lum=i=>.3*p[i]+.59*p[i+1]+.11*p[i+2];let sum=0,n=0;for(let i=0;i<p.length;i+=4)if(p[i+3]>128){sum+=lum(i);n++}
  for(let i=0;i<p.length;i+=4){const v=p[i+3]<20?245:Math.min(255,Math.round(lum(i)/sum*n*245));p[i]=p[i+1]=p[i+2]=v}x.putImageData(d,0,8);
@@ -1715,15 +2136,15 @@ function stopTour(){if(!tour.active)return;tour.active=false;tour.paused=false;d
 function updateTour(dt){if(tour.paused)return;const z=camera.position.z;let speed=z<85&&z>49?1.25:1.65;tour.distance=Math.min(tour.total,tour.distance+dt*speed);let u=tour.distance/tour.total,pose=guidePose(u);camera.position.copy(pose.p);camera.lookAt(pose.t);$('guide-progress').style.width=(u*100).toFixed(1)+'%';let title,line;if(z>101){title='缘溪行';line='夹岸数百步，中无杂树，芳草鲜美，落英缤纷。'}else if(z>85){title='舍舟，从口入';line='将渔舟留在溪边，循山脚的一线微光而行。'}else if(z>50){title='初极狭，才通人';line='脚下有路，头顶有山。再向前走几步。'}else{title='豁然开朗';line='土地平旷，屋舍俨然。有良田、美池、桑竹之属。'}$('guide-title').textContent=title;$('guide-line').textContent=line;$('head-scene').textContent=title;if(u>=1){stopTour();caption(2);toast('已入桃源。拖动环顾，或选择五境继续游览。')}}
 // 天光只有一条曲线：时刻定日月之位，节令定日之高下，天气定浓淡。
 const DAYKEYS=[
- {h:0.0 ,skyTop:'#0d1928',skyBottom:'#1a2833',fog:'#1b2830',sun:'#9fb6d8',hemi:'#2a3948',ground:'#19221f',intensity:.30,ambient:.32,near:70,far:250,exposure:.97,night:1},
+ {h:0.0 ,skyTop:'#192e4e',skyBottom:'#50637a',fog:'#3b546a',sun:'#accdf9',hemi:'#859bc4',ground:'#4e6587',intensity:.49,ambient:.74,near:70,far:250,exposure:.97,night:1},
  {h:4.6 ,skyTop:'#27405a',skyBottom:'#5d6570',fog:'#44535c',sun:'#b9adb4',hemi:'#4d5b67',ground:'#2f3834',intensity:.46,ambient:.50,near:84,far:268,exposure:.99,night:.84},
  {h:6.2 ,skyTop:'#6b8da8',skyBottom:'#e3c6a2',fog:'#a8b2ad',sun:'#ffd6a2',hemi:'#bcc4c1',ground:'#6c7365',intensity:1.55,ambient:.74,near:104,far:312,exposure:1.02,night:.28},
- {h:8.2 ,skyTop:'#96becf',skyBottom:'#e5e8d8',fog:'#bfd5cf',sun:'#fff1d6',hemi:'#e4eeec',ground:'#899580',intensity:2.85,ambient:.85,near:116,far:345,exposure:1.04,night:0},
- {h:12.0,skyTop:'#a6cccf',skyBottom:'#dce8d7',fog:'#d0dfd0',sun:'#fff6df',hemi:'#e3f1eb',ground:'#8b9976',intensity:2.85,ambient:1.00,near:130,far:340,exposure:1.04,night:0},
+ {h:8.2 ,skyTop:'#4ca3c4',skyBottom:'#fff1d3',fog:'#c5ddd7',sun:'#ffeabd',hemi:'#e5f6ff',ground:'#a3aca0',intensity:2.85,ambient:.85,near:116,far:345,exposure:1.04,night:0},
+ {h:12.0,skyTop:'#54a1cb',skyBottom:'#eaeeda',fog:'#c0dcd7',sun:'#fff3d2',hemi:'#e0f3ff',ground:'#a9b5a2',intensity:2.85,ambient:1.00,near:130,far:340,exposure:1.04,night:0},
  {h:15.4,skyTop:'#9cc6cc',skyBottom:'#e3e7ce',fog:'#ccdcca',sun:'#fff0cd',hemi:'#dfeee4',ground:'#8a9673',intensity:2.62,ambient:.96,near:124,far:336,exposure:1.04,night:0},
  {h:17.7,skyTop:'#5f8288',skyBottom:'#cdb89a',fog:'#91a69b',sun:'#f2c090',hemi:'#a7bfbb',ground:'#656f62',intensity:1.35,ambient:.83,near:100,far:285,exposure:1.01,night:.26},
  {h:19.3,skyTop:'#2c465c',skyBottom:'#7a6760',fog:'#4b5a5d',sun:'#c08a72',hemi:'#57656b',ground:'#363e39',intensity:.52,ambient:.52,near:86,far:264,exposure:.99,night:.82},
- {h:20.8,skyTop:'#0d1928',skyBottom:'#1a2833',fog:'#1b2830',sun:'#9fb6d8',hemi:'#2a3948',ground:'#19221f',intensity:.30,ambient:.32,near:70,far:250,exposure:.97,night:1}];
+ {h:20.8,skyTop:'#192e4e',skyBottom:'#50637a',fog:'#3b546a',sun:'#accdf9',hemi:'#859bc4',ground:'#4e6587',intensity:.49,ambient:.74,near:70,far:250,exposure:.97,night:1}];
 // 天气只作用在天光之上：压暗、收雾、褪色、遮星。
 // 武陵的夏天不下雪。节令说了算，天气只能在它允许的范围里挑。
 const snowSeason=k=>k==='winter';
@@ -1748,7 +2169,7 @@ function dayTheme(h){h=((h%24)+24)%24;let i=DAYKEYS.length-1;while(i>0&&DAYKEYS[
  const a=DAYKEYS[i],b=DAYKEYS[i+1]||{...DAYKEYS[0],h:24},span=b.h-a.h,t=span>0?clamp((h-a.h)/span,0,1):0,u=t*t*(3-2*t),
   f=k=>mix(a[k],b[k],u),col=k=>C(a[k]).lerp(C(b[k]),u),w=SKIES[skyKind],dull=c=>c.lerp(C('#8e9a9c'),w.gray);
  return {top:dull(col('skyTop')),bottom:dull(col('skyBottom')),fog:dull(col('fog')),sun:dull(col('sun')),hemi:dull(col('hemi')),ground:dull(col('ground')),
-  intensity:f('intensity')*w.sunK,ambient:f('ambient')*w.ambK,near:f('near')*w.fogK,far:f('far')*w.fogK,exposure:f('exposure')*w.exp,night:f('night')}}
+  intensity:f('intensity')*w.sunK,ambient:f('ambient')*w.ambK*1.18,near:f('near')*.30*w.fogK,far:f('far')*.72*w.fogK,exposure:f('exposure')*w.exp,night:f('night')}}
 
 function setWeather(name,instant=false){setHour(HOUR_PRESET[name]??HOUR_PRESET.day,instant,name)}
 // 时刻是唯一的状态；预设只是几个好看的时辰。
@@ -1797,14 +2218,58 @@ function setSky(kind,instant=false){if(!SKIES[kind])return;
  setPrecip(SKIES[kind].fall);setHour(dayHour,instant,weatherName);
 }
 let nightValue=0;
+// 山脊把桃林与村落隔开。把同一张阴影贴图移到镜头所在的谷地，日照方向不变。
+const sunAim=V(-.5,.8,.4).normalize();
+let shadowZone=-1;
+// 山口另一侧的农田、屋舍和桃林在低机位看不见。只把有确定界限的物体分组，
+// 不动各自的 visible（人物作息、季节、花朵细节仍由原来的逻辑控制）。
+const valleyGroup=new T.Group(),streamGroup=new T.Group();
+function partitionDetail(){
+ valleyGroup.name='山内 · 田园';streamGroup.name='山外 · 桃林';
+ const bounds=new T.Box3();
+ for(const tree of peachTrees)streamGroup.add(tree.g);
+ for(const a of animated)if(!a.cast&&a.root.position.z<40)valleyGroup.add(a.root);
+ for(const m of [...scene.children]){
+  if(!m.isMesh||m.isInstancedMesh&&!m.userData.cat||waterMeshes.includes(m)||m===sky)continue;
+  bounds.setFromObject(m);
+  if(bounds.max.y>13)continue;
+  if(bounds.max.z<41)valleyGroup.add(m);
+  else if(bounds.min.z>88)streamGroup.add(m);
+ }
+ scene.add(valleyGroup,streamGroup);
+}
+function detailVisibility(){
+ const p=camera.position;
+ const inGorge=p.x>-75&&p.x<-12&&p.y<10;
+ valleyGroup.visible=!(inGorge&&p.z>87);
+ streamGroup.visible=!(p.z<46&&p.y<12);
+ for(const m of detailMeshes){
+  const limit=m.userData.cat==='detail'?(quality==='high'?108:74):(quality==='high'?168:136);
+  m.visible=Math.hypot(p.x-(m.position.x+21),p.z-(m.position.z+21))<limit;
+ }
+}
+
+function focusSun(){
+ const zone=camera.position.z>83?1:0;
+ if(zone!==shadowZone){
+  shadowZone=zone;
+  sun.target.position.set(...(zone?[-42,0,168]:[0,0,-8]));
+  const span=zone?86:107;
+  Object.assign(sun.shadow.camera,{left:-span,right:span,top:span,bottom:-span});
+  sun.shadow.camera.updateProjectionMatrix();
+  renderer.shadowMap.needsUpdate=true;
+ }
+ sun.position.copy(sun.target.position).addScaledVector(sunAim,185);
+}
+
 function updateWeather(dt){let t=weatherTarget;if(!t)return;let k=clamp(dt*2,0,1),u=sky.material.uniforms,w=SKIES[skyKind];
- u.topColor.value.lerp(t.top,k);u.bottomColor.value.lerp(t.bottom,k);scene.fog.color.lerp(t.fog,k);if(hazeMat)hazeMat.uniforms.tint.value.copy(scene.fog.color).multiplyScalar(1.10);sun.color.lerp(t.sun,k);hemi.color.lerp(t.hemi,k);hemi.groundColor.lerp(t.ground,k);
+ u.cover.value=mix(u.cover.value,w.gray,k);u.topColor.value.lerp(t.top,k);u.bottomColor.value.lerp(t.bottom,k);scene.fog.color.lerp(t.fog.clone().convertLinearToSRGB(),k);if(hazeMat)hazeMat.uniforms.tint.value.copy(scene.fog.color).multiplyScalar(1.13);sun.color.lerp(t.sun,k);hemi.color.lerp(t.hemi,k);hemi.groundColor.lerp(t.ground,k);
  sun.intensity=mix(sun.intensity,t.intensity,k);hemi.intensity=mix(hemi.intensity,t.ambient,k);
  scene.fog.near=mix(scene.fog.near,t.near,k);scene.fog.far=mix(scene.fog.far,t.far,k);renderer.toneMappingExposure=mix(renderer.toneMappingExposure,t.exposure,k);nightValue=mix(nightValue,t.night,k);
  // 日月各行其道；日落之后由月亮接管投影，两者皆沉则只剩天光。
  const sv=skyVec(dayHour,DECL[ezSeason]),mv=skyVec(dayHour-moonPhase*24,-DECL[ezSeason]*.6),
   key=sv.y>.035?sv:mv.y>.035?mv:V(-.34,1,.22).normalize();
- sun.position.lerp(key.clone().multiplyScalar(185),k);
+ sunAim.lerp(key,k);focusSun();
  u.sunDirection.value.copy(sv);u.moonDirection.value.copy(mv);u.sunColor.value.copy(sun.color);
  u.starAmount.value=mix(u.starAmount.value,clamp((t.night-.12)*1.35,0,1)*w.star,k);
  u.sunDisc.value=mix(u.sunDisc.value,clamp((sv.y+.015)*28,0,1)*w.disc,k);
@@ -1812,25 +2277,39 @@ function updateWeather(dt){let t=weatherTarget;if(!t)return;let k=clamp(dt*2,0,1
  u.glow.value=mix(u.glow.value,clamp((sv.y+.05)*8,0,1)*w.disc,k);
  // 高处的潭水是另一份材质，天色日色一样要给它，否则半夜里瀑布下的水潭还是大白天。
  for(const wm of [waterMaterial,highWater]){if(!wm)continue;const wu=wm.uniforms;
-  wu.dim.value=mix(wu.dim.value,1-t.night*.55,k);wu.skyColor.value.copy(u.bottomColor.value);
-  wu.sunDir.value.copy(sun.position).normalize();wu.sunColor.value.copy(sun.color)}
+  wu.dim.value=mix(wu.dim.value,(1-t.night*.85)*mix(1,w.exp,w.gray),k);wu.skyColor.value.copy(u.bottomColor.value);
+  wu.sunDir.value.copy(sunAim).normalize();wu.sunColor.value.copy(sun.color)}
  // 夜深了灯就该灭：桃源人日出而作，不会家家通宵点着油灯。
  const lamp=smooth(4.8,5.6,dayHour)*(1-smooth(21.6,22.6,dayHour)),lit=nightValue*lamp;
- windows.forEach((w,i)=>w.material.opacity=(i%3===0?.7:0)*lit);lights.forEach(l=>l.intensity=lit*.9);if(hallLamp)hallLamp.intensity=3.4*lit;dimUnlit();
- if(sun.position.distanceTo(key.clone().multiplyScalar(185))<.04){weatherChanging=false}
+ windows.forEach((w,i)=>w.material.opacity=(i%3===0?.7:0)*lit);lights.forEach(l=>l.intensity=lit*.9);if(hallLamp)hallLamp.intensity=3.4*lit+4.0*(1-nightValue);dimUnlit();
+ if(sunAim.distanceTo(key)<.0002){weatherChanging=false}
  if(frame%6===0){renderer.shadowMap.needsUpdate=true;reflectionDirty=true}}
 
 function setup(){scene=new T.Scene();scene.fog=new T.Fog(C('#d5dfce'),96,288);camera=new T.PerspectiveCamera(49,innerWidth/innerHeight,.15,1200);renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true,alpha:false,preserveDrawingBuffer:false,powerPreference:mobile?'low-power':'high-performance'});renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.06;renderer.physicallyCorrectLights=true;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;renderer.setPixelRatio(Math.min(devicePixelRatio||1,quality==='high'?1.6:1));renderer.setSize(innerWidth,innerHeight);
- standard=new T.MeshStandardMaterial({roughness:1});foliageMat=new T.MeshStandardMaterial({roughness:.94});cropMat=windy(new T.MeshStandardMaterial({roughness:1}),'aWind*aSway',.03,.015);stoneMat=new T.MeshStandardMaterial({roughness:1,shadowSide:T.BackSide});
- hemi=new T.HemisphereLight(C('#e1e9d9'),C('#8a9070'),1.02);scene.add(hemi);sun=new T.DirectionalLight(C('#fff1d2'),2.25);sun.position.set(-90,145,85);sun.target.position.set(0,0,13);scene.add(sun,sun.target);sun.castShadow=true;sun.shadow.mapSize.set(quality==='high'?4096:1024,quality==='high'?4096:1024);Object.assign(sun.shadow.camera,{left:-107,right:107,top:125,bottom:-125,near:1,far:370});sun.shadow.normalBias=.075;sun.shadow.bias=-.00013;sun.shadow.radius=2.2;
- const sm=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{topColor:{value:C('#afcdca')},bottomColor:{value:C('#e5e8d6')},sunDirection:{value:V(-.3,1,.5).normalize()},moonDirection:{value:V(.3,-1,-.5).normalize()},sunColor:{value:C('#fff1d2')},starAmount:{value:0},sunDisc:{value:1},moonDisc:{value:0},glow:{value:1},time:{value:0}},vertexShader:'varying vec3 vWorld;void main(){vec4 world=modelMatrix*vec4(position,1.);vWorld=world.xyz;gl_Position=projectionMatrix*viewMatrix*world;}',fragmentShader:`varying vec3 vWorld;
+ grainMap=landscapeGrain();
+ standard=pigment(new T.MeshStandardMaterial({roughness:1}),'timber',`
+   vec3 detail=texture2D(grainMap,vStone.xz*vec2(1.,.6)+vStone.y*vec2(.11,.8)).rgb-.5;
+   diffuseColor.rgb*=.99+dot(detail,vec3(.11,.092,.053));
+   diffuseColor.rgb*=.80+.2*smoothstep(-.5,-.14,vStone.y);
+  `);foliageMat=new T.MeshStandardMaterial({roughness:.94});cropMat=windy(new T.MeshStandardMaterial({roughness:1}),'aWind*aSway',.03,.015);stoneMat=new T.MeshStandardMaterial({roughness:1,shadowSide:T.BackSide});
+ hemi=new T.HemisphereLight(C('#e1e9d9'),C('#8a9070'),1.02);scene.add(hemi);sun=new T.DirectionalLight(C('#fff1d2'),2.25);sun.position.set(-90,145,85);sun.target.position.set(0,0,13);scene.add(sun,sun.target);sun.castShadow=true;sun.shadow.mapSize.set(quality==='high'?4096:1024,quality==='high'?4096:1024);Object.assign(sun.shadow.camera,{left:-107,right:107,top:125,bottom:-125,near:1,far:370});sun.shadow.normalBias=.044;sun.shadow.bias=-.00013;sun.shadow.radius=2.2;
+ const sm=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{grainMap:{value:grainMap},cover:{value:0},topColor:{value:C('#afcdca')},bottomColor:{value:C('#e5e8d6')},sunDirection:{value:V(-.3,1,.5).normalize()},moonDirection:{value:V(.3,-1,-.5).normalize()},sunColor:{value:C('#fff1d2')},starAmount:{value:0},sunDisc:{value:1},moonDisc:{value:0},glow:{value:1},time:{value:0}},vertexShader:'varying vec3 vWorld;void main(){vec4 world=modelMatrix*vec4(position,1.);vWorld=world.xyz;gl_Position=projectionMatrix*viewMatrix*world;}',fragmentShader:`varying vec3 vWorld;
 uniform vec3 topColor,bottomColor,sunDirection,moonDirection,sunColor;
+uniform sampler2D grainMap;uniform float cover;
 uniform float starAmount,sunDisc,moonDisc,glow,time;
 float h21(vec2 p){p=fract(p*vec2(443.897,441.423));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
 void main(){
  vec3 d=normalize(vWorld-cameraPosition);
  float h=max(0.,d.y);
- vec3 c=mix(bottomColor,topColor,pow(h,.56));
+ vec3 c=mix(bottomColor,topColor,smoothstep(.02,.59,pow(h,.56)));
+ // 把薄云投在头顶的高空，随视线入远，越靠近山脊越薄。
+ vec2 cloudUV=d.xz/(h+.13)*vec2(.085,.13)+vec2(time*.00072,0.);
+ vec3 layer=texture2D(grainMap,cloudUV).rgb;
+ float vapor=dot(layer,vec3(.63,.27,.10))+.1*texture2D(grainMap,cloudUV*2.3).r;
+ float cloud=smoothstep(.55,.82,vapor)*smoothstep(.01,.24,h);
+ vec3 rim=mix(bottomColor,sunColor,.42)*1.65;
+ c=mix(c,rim,cloud*.91*(1.-starAmount)*(.92-.42*cover));
+ c+=vec3(.048,.032,.013)*smoothstep(.58,.80,vapor)*cloud*(1.-starAmount);
  // 众星：把天穹分格，格中至多一星，近地平则隐。
  if(starAmount>.002&&d.y>0.){
   vec2 sp=vec2(atan(d.z,d.x)*2.2,asin(clamp(d.y,-1.,1.))*3.4)*11.;
@@ -1864,9 +2343,9 @@ void main(){
  $('view').addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;$('loading').style.display='flex';$('loading').style.opacity='1';fail(new Error('图形上下文已丢失；可关闭其他高负载页面后重新加载'))});
 }
 function setQuality(q){quality=q;$('quality').textContent=q==='high'?'高画质':'轻量模式';$('quality').setAttribute('aria-label',q==='high'?'当前高画质，点击切换轻量模式':'当前轻量模式，点击切换高画质');renderer.setPixelRatio(Math.min(devicePixelRatio||1,q==='high'?1.6:1));renderer.setSize(innerWidth,innerHeight);let size=q==='high'?4096:1024;if(sun.shadow.mapSize.x!==size){sun.shadow.mapSize.set(size,size);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}renderer.shadowMap.needsUpdate=true;reflectionDirty=true;}
-function renderReflection(){if(quality!=='high'){waterMaterial.uniforms.reflectAmount.value=0;return}if(!reflectionDirty&&(paused||story.active&&story.paused||frame%32!==0))return;if(camera.position.y<1.4)return;const viewTarget=V();camera.getWorldDirection(viewTarget);viewTarget.add(camera.position);reflectionCamera.copy(camera);reflectionCamera.position.copy(camera.position);reflectionCamera.position.y=.08-camera.position.y;viewTarget.y=.08-viewTarget.y;reflectionCamera.up.set(0,-1,0);reflectionCamera.lookAt(viewTarget);reflectionCamera.updateMatrixWorld();reflectionCamera.projectionMatrix.copy(camera.projectionMatrix);
+function renderReflection(){focusSun();detailVisibility();if(quality!=='high'){waterMaterial.uniforms.reflectAmount.value=0;return}if(!reflectionDirty&&(paused||story.active&&story.paused||frame%32!==0))return;if(camera.position.y<1.4)return;const viewTarget=V();camera.getWorldDirection(viewTarget);viewTarget.add(camera.position);reflectionCamera.copy(camera);reflectionCamera.position.copy(camera.position);reflectionCamera.position.y=.08-camera.position.y;viewTarget.y=.08-viewTarget.y;reflectionCamera.up.set(0,-1,0);reflectionCamera.lookAt(viewTarget);reflectionCamera.updateMatrixWorld();reflectionCamera.projectionMatrix.copy(camera.projectionMatrix);
  const tm=waterMaterial.uniforms.textureMatrix.value;tm.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);tm.multiply(reflectionCamera.projectionMatrix).multiply(reflectionCamera.matrixWorldInverse);
- const old=renderer.getRenderTarget(),clip=renderer.clippingPlanes;waterMeshes.forEach(w=>w.visible=false);if(petalMesh)petalMesh.visible=false;if(smokeMesh)smokeMesh.visible=false;renderer.clippingPlanes=[new T.Plane(V(0,1,0),-.065)];renderer.setRenderTarget(reflectionTarget);renderer.clear();renderer.render(scene,reflectionCamera);renderer.setRenderTarget(old);renderer.clippingPlanes=clip;waterMeshes.forEach(w=>w.visible=true);if(petalMesh)petalMesh.visible=!reduced;if(smokeMesh)smokeMesh.visible=!reduced;waterMaterial.uniforms.reflectAmount.value=.44;reflectionDirty=false;lastReflectCamera.copy(camera.position);lastReflectRotation.copy(camera.quaternion);lastReflectFov=camera.fov;}
+ const old=renderer.getRenderTarget(),clip=renderer.clippingPlanes;waterMeshes.forEach(w=>w.visible=false);if(petalMesh)petalMesh.visible=false;if(smokeMesh)smokeMesh.visible=false;renderer.clippingPlanes=[new T.Plane(V(0,1,0),-.065)];renderer.setRenderTarget(reflectionTarget);renderer.clear();renderer.render(scene,reflectionCamera);renderer.setRenderTarget(old);renderer.clippingPlanes=clip;waterMeshes.forEach(w=>w.visible=true);if(petalMesh)petalMesh.visible=!reduced;if(smokeMesh)smokeMesh.visible=!reduced;waterMaterial.uniforms.reflectAmount.value=.70;reflectionDirty=false;lastReflectCamera.copy(camera.position);lastReflectRotation.copy(camera.quaternion);lastReflectFov=camera.fov;}
 let raycaster=new T.Raycaster();
 const ambientTracks={stream:new Audio('audio/stream.mp3'),birds:new Audio('audio/forest-birds.mp3')};
 ambientTracks.stream.volume=.18;ambientTracks.birds.volume=.09;Object.values(ambientTracks).forEach(track=>{track.loop=true;track.preload='auto'});
@@ -1915,7 +2394,7 @@ function narrativeBeam(group,a,b,width,col,depth=width){
 function boat(){
  fisherBoat=new T.Group();fisherBoat.name='渔舟 · 可航行并停泊在山口外';scene.add(fisherBoat);
  // 放样船壳：13 个站位，每站 6 点（舷缘-舭-底），首尾翘起、中段平底，比旧的方木拼贴少一堆穿插
- const L=2.32,N=13,hw=z=>.70*Math.sqrt(Math.max(.02,1-Math.pow(Math.abs(z)/L,2.6))),yb=z=>-.05+.30*Math.pow(Math.abs(z)/2.2,3),yt=z=>.30+.18*Math.pow(z/2.2,2);
+ const L=2.32,N=13,hw=z=>.70*Math.sqrt(Math.max(.0008,1-Math.pow(Math.abs(z)/L,2.6))),yb=z=>-.05+.30*Math.pow(Math.abs(z)/2.2,3),yt=z=>.30+.18*Math.pow(z/2.2,2);
  const st=[];for(let i=0;i<N;i++){const z=-L+2*L*i/(N-1),w=hw(z),bw=w*.62,b=yb(z),t=yt(z);st.push({z,pts:[[-w,t],[-bw*1.06,b+.11],[-bw,b],[bw,b],[bw*1.06,b+.11],[w,t]]})}
  const tri=[],push=(p,q,r)=>tri.push(...p,...q,...r);
  for(let i=0;i<N-1;i++){const A=st[i],B=st[i+1];for(let k=0;k<5;k++){const a0=[A.pts[k][0],A.pts[k][1],A.z],a1=[A.pts[k+1][0],A.pts[k+1][1],A.z],b0=[B.pts[k][0],B.pts[k][1],B.z],b1=[B.pts[k+1][0],B.pts[k+1][1],B.z];push(a0,b0,a1);push(a1,b0,b1)}}
@@ -1958,12 +2437,31 @@ function makeMeal(x,z,second=false){
  shapesMesh(P,food);
  food.visible=false;g.userData.food=food;return g;
 }
-function narrativeLabel(text,w,h){const cv=document.createElement('canvas');cv.width=512;cv.height=128;const ctx=cv.getContext('2d');ctx.fillStyle='#6f624a';ctx.fillRect(0,0,512,128);ctx.fillStyle='#d9c8a0';ctx.font='58px "Noto Serif CJK SC",serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,256,66);const tx=new T.CanvasTexture(cv);tx.encoding=T.sRGBEncoding;return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({map:tx,roughness:1}));}
+function narrativeLabel(text,w,h){const cv=document.createElement('canvas');cv.width=512;cv.height=128;const ctx=cv.getContext('2d');ctx.fillStyle='#6f624a';ctx.fillRect(0,0,512,128);ctx.fillStyle='#f4d9a8';ctx.font='70px "Noto Serif CJK SC",serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,256,66);const tx=new T.CanvasTexture(cv);tx.encoding=T.sRGBEncoding;return new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshStandardMaterial({map:tx,roughness:1}));}
 function narrativeGeometry(){
  // Main house has a real doorway and interior, not a solid cuboid.
  const f=baseFloor(19,-18)+.12;
  for(let k=0;k<14;k++)box(15.65+k*.51,f+.096,-18,.49,.035,4.95,k%3===0?'#a28d69':'#9b8664','solid');
  meal=makeMeal(20.55,-17.55);secondMeal=makeMeal(38.8,-28.4,true);
+ // 堂屋侧面透进来的天光，窗格靠墙内侧排列。
+ const paper=unlitNight(new T.MeshBasicMaterial({color:C('#ffe4af'),side:T.DoubleSide}));
+ const pane=new T.Mesh(new T.PlaneGeometry(1.52,1.04),paper);
+ const ca=Math.cos(.04),sa=Math.sin(.04);
+ const interior=(xx,yy,zz,sx,sy,sz,h)=>localBox(19,-18,.04,xx,f+yy,zz,sx,sy,sz,h);
+ pane.position.set(19+ca*3.348-.03*sa,f+1.78,-18-sa*3.348-.03*ca);
+ pane.rotation.y=-PI/2+.04;pane.name='堂屋 · 透光窗纸';scene.add(pane);
+ for(let k=-3;k<=3;k++)interior(3.31,1.78,k*.25-.03,.07,1.16,k%3?.036:.094,'#715034');
+ for(const h of [1.23,1.59,1.95,2.30])interior(3.30,h,-.03,.075,.066,1.61,'#855f3b');
+ for(const zz of [-1.89,1.68])interior(3.31,1.33,zz,.14,2.66,.13,'#835c3b');
+ interior(3.28,1.16,-.03,.30,.082,1.81,'#866340');
+ interior(3.31,.28,0,.10,.42,4.82,'#957655');
+ interior(3.29,2.53,0,.16,.17,4.83,'#795b3d');
+ interior(1.56,1.88,-2.30,2.01,.087,.44,'#95724e');
+ for(let k=0;k<3;k++){
+  const dx=1.13+k*.44;
+  jar(19+dx*ca-2.33*sa,-18-dx*sa-2.33*ca,f+1.924,k===1?.21:.15);
+ }
+
  // A modest lived-in interior: roof timbers, a reed mat, stored grain and work tools.
  for(let x of [15.70,22.35])box(x,f+1.32,-20.25,.16,2.64,.16,'#76654c');
  box(19,f+2.54,-20.32,6.62,.18,.19,'#756047');
@@ -1974,7 +2472,7 @@ function narrativeGeometry(){
  beam([22.1,f+.12,-19.55],[21.85,f+1.66,-19.87],.045,'#9b805b');box(22.08,f+.18,-19.52,.33,.07,.13,'#74715e');
 
  for(let [x,z] of [[20.2,-18.8],[21.7,-17.4],[20.4,-16.3],[38.8,-27.0],[40.1,-28.5]]){let y=baseFloor(x,z);box(x,y+.23,z,.58,.10,.40,'#8b7857');for(let side of [-1,1])box(x+side*.20,y+.11,z,.08,.22,.29,'#796a4e')}
- hallLamp=new T.PointLight(C('#eee5cd'),3.4,9,1.4);hallLamp.position.set(18.35,2.5,-15.0);scene.add(hallLamp);
+ hallLamp=new T.PointLight(C('#ffe7c0'),3.4,6.5,1.5);hallLamp.position.set(19.65,2.54,-16.1);scene.add(hallLamp);
  host=person(20.2,-18.8,'sit',.10,1,'#4f6280',{face:{belly:.06,goatee:true}});elder=person(21.7,-17.4,'sit',-1.6,1,'#8b6a4a',{hair:'#c9c0a4',beard:'#b7b0a0'});guest=person(20.4,-16.3,'sit',PI,1,'#6c7c8f',{work:true,face:{skin:'#b0845f',browW:1.35,brow:.15,stubble:true}});// 与渔人同一张脸
  [host,elder,guest].forEach(g=>{g.visible=false;g.position.y=f-.60});
  storyCast=[host,elder,guest].map(g=>animated.find(a=>a.root===g));
@@ -1985,7 +2483,12 @@ function narrativeGeometry(){
  // A restrained scene at the governor's offices, outside the hidden valley.
  house(-23,252,9,6,0,false,5);path([[-35,268],[-28,263],[-23,258]],1.7,'#b9ac8c');
  for(let [x,z] of [[-28.5,256.6],[-17.5,256.6]])box(x,1.85,z,.23,2.8,.23,'#716045');
- const label=narrativeLabel('郡 舍',2.0,.50);label.position.set(-23,3.20,255.065);scene.add(label);
+ box(-23,3.27,256.6,11.5,.17,.22,'#674935');
+ for(const x of [-28.5,-17.5]){
+  box(x,.58,256.6,.47,.38,.47,'#777465');
+  fence([[x,256.5],[x,249]],.92);
+ }
+ const label=narrativeLabel('郡 舍',2.0,.50);label.position.set(-23,3.22,256.76);scene.add(label);
  const desk=new T.Group();desk.position.set(-23,.5,258);scene.add(desk);partsMesh([[0,.75,0,1.85,.12,.85,'#8b7453'],[-.68,.37,0,.10,.74,.62,'#705e45'],[.68,.37,0,.10,.74,.62,'#705e45'],[-.20,.83,0,.72,.035,.38,'#bdb390'],[.56,.83,.05,.18,.05,.16,'#706851']],desk);
  for(let [x,z,col,a,f] of [[-23,256.8,'#3d4460',0,{cap:true,goatee:true,belly:.08}],[-26.6,258.6,'#a08a62',.70],[-20,257.5,'#6b7a6a',-.9]]){let g=person(x,z,'chat',a,1,col,{face:f});g.visible=false;countyPeople.push(g)}
  mulberry(-34,258,.95);mulberry(-13,258,1.1);fence([[-30,253],[-30,258],[-29,260]],.85);
@@ -2025,7 +2528,7 @@ function mountainHaze(){const N=176;
  for(let i=0;i<N;i++)seed[i]=rand(0,TAU);
  geo.setAttribute('aSeed',new T.InstancedBufferAttribute(seed,1));
  hazeMat=new T.ShaderMaterial({
-  uniforms:T.UniformsUtils.merge([T.UniformsLib.fog,{tint:{value:C('#dee6e1').clone()},strength:{value:.155}}]),
+  uniforms:T.UniformsUtils.merge([T.UniformsLib.fog,{tint:{value:C('#dee6e1').clone()},strength:{value:.21}}]),
   transparent:true,depthWrite:false,side:T.DoubleSide,fog:true,
   vertexShader:`#include <common>
    #include <fog_pars_vertex>
@@ -2042,7 +2545,9 @@ function mountainHaze(){const N=176;
     float wob=.80+.16*sin(q.x*12.+vSeed)*sin(q.y*8.-vSeed*1.7)+.10*sin(q.x*5.-vSeed*.6);
     float d=length(vec2(q.x,q.y*1.18))*2./max(wob,.40);
     float a=1.-smoothstep(0.,1.,clamp(d,0.,1.));
-    gl_FragColor=vec4(tint,a*a*strength);
+    gl_FragColor=vec4(tint,a*strength);
+    #include <tonemapping_fragment>
+    #include <encodings_fragment>
     #include <fog_fragment>
    }`
  });
@@ -2139,10 +2644,14 @@ const story={active:false,index:0,elapsed:0,paused:false,auto:!reduced,speed:1,r
 const storyCurves=[];let responseTimeout,cutTimeout,storyTextSpans=[],lastVoiceChar=-1,storyLastWeather='',drawerFocus=null;
 function eye(x,z,h=1.66){return[x,Math.max(height(x,z),.43)+h,z]}
 function rail(points,targets=null,opts={}){const curve=new T.CatmullRomCurve3(points.map(p=>V(...p)),false,'centripetal');curve.arcLengthDivisions=700;curve.updateArcLengths();const targetCurve=Array.isArray(targets?.[0])?new T.CatmullRomCurve3(targets.map(p=>V(...p)),false,'centripetal'):null;return{curve,targetCurve,target:targets&&!targetCurve?V(...targets):null,...opts};}
-function riverPose(z,direction=-1){return{p:V(streamX(z)+.35,2.35,z+.9*direction*-1),t:V(streamX(z+direction*11),1.55,z+direction*11),fov:55};}
+function riverPose(z,direction=-1){
+ // 视点落在船尾一侧，转弯时仍沿船身看过去，画面下缘露出船头。
+ const dx=(streamX(z+1)-streamX(z-1))*.5, offset=-direction*1.14/Math.hypot(1,dx);
+ return{p:V(streamX(z)+.35+dx*offset,1.91,z+offset),t:V(streamX(z+direction*10)+.26,1.06,z+direction*10),fov:55};
+}
 function prepareStory(){
  // Explicit rails stay on existing paths and pass through the opening of the hollowed house.
- storyCurves[3]=rail([[streamX(96)+.35,2.35,96.9],eye(streamX(94)-2.7,95,1.65),[-44.5,2.11,89],[-43,2.13,85.9]],[-43,1.8,80],{cave:true});
+ storyCurves[3]=rail([riverPose(96).p.toArray(),eye(streamX(94)-2.7,95,1.65),[-44.5,2.11,89],[-43,2.13,85.9]],[-43,1.8,80],{cave:true});
  const cave=[];for(let z=85.9;z>=48;z-=1)cave.push([tunnelX(z),caveFloor(z)+1.61,z]);const threshold=[-42.75,2.45,44.5];
  cave.push([-43,2.01,48],[-43,2.01,46.4],threshold);storyCurves[4]=rail(cave,null,{cave:true});
  // Follow the trail out, then rise gently through the music before returning to the fields.
@@ -2434,9 +2943,9 @@ function validateStoryRoutes(samples=120){
  return{samples:chapters.length*(samples+1),issues};
 }
 
-let lastTime=0;function renderLoop(ms){if(!ready||document.body.classList.contains('intro'))return;requestAnimationFrame(renderLoop);let dt=Math.min(.07,(ms-lastTime)/1000||.016);lastTime=ms;if(document.hidden)return;frame++;if(story.active)updateStory(dt);else if(tour.active)updateTour(dt);else updateObserver(dt);if(!paused&&!(story.active&&story.paused)){simTime+=dt;animateWorld(simTime)}if(weatherChanging&&!(story.active&&story.paused))updateWeather(dt);sky.material.uniforms.time.value=simTime;updatePrecip(dt,simTime);updateBlossomWeather(simTime);updateAmbient(dt);for(let m of detailMeshes){let limit=m.userData.cat==='detail'?(quality==='high'?112:72):(quality==='high'?190:135);m.visible=Math.hypot(camera.position.x-(m.position.x+21),camera.position.z-(m.position.z+21))<limit}if(frame%22===0&&!paused&&!(story.active&&story.paused))renderer.shadowMap.needsUpdate=true;if(camera.position.distanceTo(lastReflectCamera)>.35)reflectionDirty=true;if(frame%5===0||reflectionDirty&&frame<3)renderReflection();renderer.render(scene,camera);}
+let lastTime=0;function renderLoop(ms){if(!ready||document.body.classList.contains('intro'))return;requestAnimationFrame(renderLoop);let dt=Math.min(.07,(ms-lastTime)/1000||.016);lastTime=ms;if(document.hidden)return;frame++;if(story.active)updateStory(dt);else if(tour.active)updateTour(dt);else updateObserver(dt);if(!paused&&!(story.active&&story.paused)){simTime+=dt;animateWorld(simTime)}if(weatherChanging&&!(story.active&&story.paused))updateWeather(dt);sky.material.uniforms.time.value=simTime;updatePrecip(dt,simTime);updateBlossomWeather(simTime);updateAmbient(dt);detailVisibility();if(frame%22===0&&!paused&&!(story.active&&story.paused))renderer.shadowMap.needsUpdate=true;if(camera.position.distanceTo(lastReflectCamera)>.35)reflectionDirty=true;if(frame%5===0||reflectionDirty&&frame<3)renderReflection();renderer.render(scene,camera);}
 async function stage(progress,message,fn){$('load-progress').style.width=progress+'%';$('load-status').textContent=message;await new Promise(r=>setTimeout(r,0));fn()}
-async function init(){try{if(!T)throw new Error('内置三维引擎不可用');await stage(6,'唤醒光与山色',setup);await stage(10,'取来山石草木',()=>{});await Promise.all([loadKit(),ezTrees()]);await stage(15,'筑起群山，留下平旷土地',terrain);await stage(32,'连通山口与狭道',makeTunnel);await stage(42,'引水成溪，留一方美池',makeWater);await stage(52,'屋舍俨然，阡陌交通',()=>{agriculture();farmPaths()});await stage(64,'桃花在外，桑竹在内',()=>{vegetation();meadowExtras()});await stage(79,'点入种作往来与鸡犬人声',()=>{boat();life();narrativeGeometry();atmosphereDetails();outerBanks();fishSchool();mountainHaze()});await stage(89,'沿溪寻路',()=>{flushWoodland();flush();buildGuide();wireUI();prepareStory();narrativeUI();applyNarrativeWorld(-1,0);setQuality(quality);setShot(initialShot);setSky(skyKind,true);setHour(dayHour,true);animateWorld(0);updateBlossomWeather(0)});await stage(96,'薄雾将散，桃源已在眼前',()=>{renderReflection();renderer.render(scene,camera)});updateAmbientUI();ready=true;window.__TAOYUAN__={ready:true,pose,ambient:{target:ambientTarget,tracks:ambientTracks,houses:houseBoxes,enabled:()=>audioEnabled},botany:{state:botanicalState,trees:peachTrees,sources:blossomSources,update:updateBlossomWeather},worldState:()=>({boat:fisherBoat.position.toArray(),marks:trailMarks.map(m=>m.visible),food:meal.userData.food.visible,host:host.visible,visitors:visitors.map(g=>g.visible),search:searchParty.map(g=>g.visible)}),narrative:{story,chapters,parts,start:startStory,stop:stopStory,jump:jumpStory,seek:seekStory,pose:storyPose,update:updateStory,pause:toggleStoryPause,act:completeStoryAction,validate:validateStoryRoutes,save:saveStory,world:applyNarrativeWorld,drawer:openStoryDrawer,closeDrawer:closeStoryDrawer,rotate,zoom,finish:finishStory},revision:T.REVISION,renderer,scene,camera,shots,setShot,setWeather,startTour,stopTour,guidePose,guide:tour,height,tunnelX,caveFloor,cameraClear,setQuality,setHour,setSky,setSeason,render:()=>{renderReflection();renderer.render(scene,camera)},state:()=>({quality,paused,reduced,weather:weatherName,hour:dayHour,sky:skyKind,season:ezSeason,moonPhase,shot:activeShot,tour:tour.active,tourPaused:tour.paused,simTime,frame,audioEnabled,geometry:renderer.info.render,position:camera.position.toArray()})};updateCover();
+async function init(){try{if(!T)throw new Error('内置三维引擎不可用');await stage(6,'唤醒光与山色',setup);await stage(10,'取来山石草木',()=>{});await Promise.all([loadKit(),ezTrees()]);await stage(15,'筑起群山，留下平旷土地',terrain);await stage(32,'连通山口与狭道',makeTunnel);await stage(42,'引水成溪，留一方美池',makeWater);await stage(52,'屋舍俨然，阡陌交通',()=>{agriculture();farmPaths()});await stage(64,'桃花在外，桑竹在内',()=>{vegetation();meadowExtras()});await stage(79,'点入种作往来与鸡犬人声',()=>{boat();life();narrativeGeometry();atmosphereDetails();outerBanks();groves();bankMeadows();bakeGround();fishSchool();mountainHaze()});await stage(89,'沿溪寻路',()=>{flushWoodland();flush();partitionDetail();buildGuide();wireUI();prepareStory();narrativeUI();applyNarrativeWorld(-1,0);setQuality(quality);setShot(initialShot);setSky(skyKind,true);setHour(dayHour,true);animateWorld(0);updateBlossomWeather(0)});await stage(96,'薄雾将散，桃源已在眼前',()=>{renderReflection();renderer.render(scene,camera)});updateAmbientUI();ready=true;window.__TAOYUAN__={ready:true,pose,ambient:{target:ambientTarget,tracks:ambientTracks,houses:houseBoxes,enabled:()=>audioEnabled},botany:{state:botanicalState,trees:peachTrees,sources:blossomSources,update:updateBlossomWeather},worldState:()=>({boat:fisherBoat.position.toArray(),marks:trailMarks.map(m=>m.visible),food:meal.userData.food.visible,host:host.visible,visitors:visitors.map(g=>g.visible),search:searchParty.map(g=>g.visible)}),narrative:{story,chapters,parts,start:startStory,stop:stopStory,jump:jumpStory,seek:seekStory,pose:storyPose,update:updateStory,pause:toggleStoryPause,act:completeStoryAction,validate:validateStoryRoutes,save:saveStory,world:applyNarrativeWorld,drawer:openStoryDrawer,closeDrawer:closeStoryDrawer,rotate,zoom,finish:finishStory},revision:T.REVISION,renderer,scene,camera,shots,setShot,setWeather,startTour,stopTour,guidePose,guide:tour,height,tunnelX,caveFloor,cameraClear,setQuality,setHour,setSky,setSeason,render:()=>{renderReflection();renderer.render(scene,camera)},state:()=>({quality,paused,reduced,weather:weatherName,hour:dayHour,sky:skyKind,season:ezSeason,moonPhase,shot:activeShot,tour:tour.active,tourPaused:tour.paused,simTime,frame,audioEnabled,geometry:renderer.info.render,position:camera.position.toArray()})};updateCover();
  const baton=takeBaton();
  if(baton.entered)enterLandscape();
  if(baton.note)setTimeout(()=>toast(baton.note),1500)}catch(e){fail(e)}}
