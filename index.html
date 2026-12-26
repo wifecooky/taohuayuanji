@@ -422,6 +422,97 @@ body.dusk .header:before{background:radial-gradient(ellipse at 35% 45%,rgba(34,5
   .help {top:62px;right:12px;max-height:calc(100dvh - 76px);overflow:auto}
 }
 </style>
+<style>
+.intro-veil{padding:0;display:grid;grid-template-columns:100%;grid-template-rows:1fr auto auto;justify-items:start;align-items:end;overflow:auto}
+.intro-art img{object-position:54% center}
+.intro-art:after{background:linear-gradient(90deg,#fff2dbb0,transparent 56%),linear-gradient(transparent 69%,#f6e7cf80)}
+.ink-wash,.intro-entry{margin-left:max(7vw,40px)}
+.intro-heading{display:flex;align-items:flex-start;flex-direction:row-reverse;gap:clamp(20px,3.4vw,58px);padding:32px 0 0}
+#intro-title{writing-mode:vertical-rl;font-size:clamp(62px,min(8.8vw,10.6dvh),130px);gap:.1em;position:relative}
+#intro-title .title-seal{position:absolute;left:-.54em;bottom:.08em}
+.intro-byline,.intro-excerpt{margin:0;writing-mode:vertical-rl;letter-spacing:.22em}
+.intro-byline{font-size:clamp(16px,1.6vw,24px)}
+.intro-byline span{width:1px;height:34px}
+.intro-excerpt{font-size:clamp(16px,1.65vw,25px);line-height:2;color:#233d33;padding-top:1.8em}
+.intro-entry{margin-top:clamp(26px,5dvh,65px);margin-bottom:clamp(28px,6.6dvh,90px);display:flex;flex-direction:column;align-items:flex-start}
+.intro-actions{order:1}
+.intro-meta,#loading{order:2}
+.intro-veil button{cursor:pointer}
+#browseAll{position:absolute;right:4vw;top:max(4dvh,env(safe-area-inset-top));color:var(--pine);padding:12px 20px;background:#fff5def0;border:1px solid #334e3e75;outline:1px solid #a89b76;outline-offset:-5px;font:600 17px var(--serif)}
+#browseAll:hover{background:#fffcee}
+#journey{width:100%;background:#fcf1dcf5;border-top:1px solid #947b564d;display:grid;grid-template-columns:repeat(6,1fr);padding:21px 4vw calc(21px + env(safe-area-inset-bottom));gap:0}
+#journey button{color:#193e35;border-left:1px solid #a89b7680;white-space:nowrap;background:none;font:600 clamp(16px,1.52vw,23px)/1.5 var(--serif);letter-spacing:.1em;padding:5px 0 5px .1em}
+#journey button:first-child{border:none}
+#journey span{display:block;font:italic 15px Georgia,serif;letter-spacing:.13em;margin-bottom:4px;color:#a44c37}
+#journey button:hover{color:var(--seal)}
+#paper{margin:auto;width:min(93vw,920px);max-width:96vw;height:min(86dvh,690px);background:#fcf4e4;color:#233f34;overflow:hidden;border:1px solid #b29869;padding:0;box-shadow:0 18px 65px #16291f60}
+#paper[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#paper::backdrop{background:#11231ed1}
+#paper button{background:none;color:inherit;font:600 16px var(--serif);min-height:44px;padding:9px 14px}
+#paper button:disabled{cursor:default;opacity:.42}
+#paper button:hover:not(:disabled){text-decoration:underline}
+.paper-head,.paper-foot{display:flex;align-items:center;padding:12px 20px;gap:12px;border-bottom:1px solid #c8b697}
+.paper-head b{font-size:23px;margin-right:auto}
+#paper #paperX{font-size:30px;padding-block:0}
+#paper #paperMode[aria-pressed=true],#paper #fromHere{background:#234f40;color:#fff0d9}
+.paper-main{display:grid;grid-template-columns:195px minmax(0,1fr);min-height:0}
+#leaves,#paperPage{overflow:auto;overscroll-behavior:contain}
+#leaves{display:flex;flex-direction:column;border-right:1px solid #c8b697;background:#f2e6ce;padding-block:8px}
+#paper #leaves button{flex:none;text-align:left;white-space:nowrap;font-size:15px;padding:12px 25px}
+#paper #leaves button[aria-pressed=true]{color:#9c3725;background:#fff8ea;box-shadow:inset 4px 0 #9c3725}
+#paperPage{padding:clamp(22px,5vw,55px);text-align:left}
+#paperPage small{color:#9b4234;font:600 14px var(--sans)}
+#paperPage h3{font:600 clamp(27px,3.5vw,44px)/1.5 var(--serif);margin:9px 0 24px}
+#paperPage p{font-size:clamp(19px,2vw,24px);line-height:1.9;margin:15px 0 4px}
+#paperPage .modern,#paperPage aside{font:400 16px/1.9 var(--sans);color:#5a695b;margin-top:0}
+#paperPage aside:not(:empty){margin-top:22px;padding-top:16px;border-top:1px solid #c8b697}
+#paperPage aside b{color:#8c3d2e;margin-right:10px}
+#paper.plain .modern{display:none}
+.paper-foot{justify-content:space-between;border-top:1px solid #c8b697;border-bottom:0}
+@media(max-aspect-ratio:1/1),(max-width:690px) and (min-height:550px){
+ .intro-veil{align-items:start;justify-items:center;grid-template-rows:auto 1fr auto;text-align:center}
+ .ink-wash,.intro-entry{margin-left:0}
+ .intro-heading{display:block;padding-top:clamp(42px,7.6dvh,96px)}
+ #intro-title,.intro-byline,.intro-excerpt{writing-mode:horizontal-tb;justify-content:center}
+ .intro-byline{margin:0 auto 12px;gap:12px;font-size:15px}
+ .intro-byline span{height:1px;width:34px}
+ #intro-title{font-size:min(16vw,9.2dvh);gap:.11em}
+ #intro-title .title-seal{position:static}
+ .intro-excerpt{font-size:clamp(14px,1.9dvh,19px);letter-spacing:.13em;line-height:1.8;padding-top:1.4dvh}
+ .intro-entry{align-self:end;align-items:center;margin:8px 0 10px}
+ #browseAll{font-size:14px;top:10px;right:10px;padding:10px 12px}
+ .intro-art img{object-position:50% 55%}
+ .intro-art:after{background:linear-gradient(#fff1d9a6,transparent 38%,transparent 62%,#fcf0dbec 81%,#fcf0db)}
+ #journey{grid-template-columns:repeat(3,1fr);gap:8px 0;padding:11px 2vw calc(12px + env(safe-area-inset-bottom))}
+ #journey button{font-size:15px;min-height:42px;letter-spacing:.03em;padding:0}
+ #journey button:nth-child(4){border:none}
+ #journey span{font-size:12px;margin-bottom:2px}
+}
+@media(max-height:600px) and (min-aspect-ratio:1/1){
+ .intro-veil{grid-template-columns:43% 57%;grid-template-rows:1fr auto;align-items:center}
+ .intro-heading{padding:18px 0}
+ #intro-title{font-size:12dvh}
+ .intro-excerpt,.intro-byline{font-size:14px;padding-top:0}
+ .intro-entry{margin:50px 0 0;padding:12px;background:#fff0d8c9}
+ #journey{grid-column:1/-1;padding:7px 0}
+ #journey button{font-size:13px;letter-spacing:0}
+ #journey span{font-size:12px}
+}
+@media(max-width:650px){
+ .paper-main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ #leaves{flex-direction:row;padding:0}
+ #paper #leaves button{padding:10px 15px}
+ .paper-head,.paper-foot{padding:9px;gap:5px}
+ .paper-head b{font-size:18px}
+ #paper button{font-size:14px;padding:7px}
+ #paper #paperX{font-size:24px}
+ .paper-foot{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+ #paper{width:96vw;height:92dvh}
+}
+
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+</style>
 </head>
 <body class="intro">
 <canvas inert id="view" tabindex="0" aria-label="桃源三维景观：拖动观察，滚轮缩放；使用下方五境切换观景位置"></canvas>
@@ -431,12 +522,14 @@ body.dusk .header:before{background:radial-gradient(ellipse at 35% 45%,rgba(34,5
   <source media="(max-aspect-ratio: 1/1)" srcset="assets/peach-stream-portrait.webp">
   <img src="assets/peach-stream.webp" alt="" fetchpriority="high" width="1672" height="941">
  </picture>
- <div class="intro-heading">
+ <div class="ink-wash"> <div class="intro-heading">
   <p class="intro-byline">东晋<span aria-hidden="true"></span>陶渊明</p>
   <h2 id="intro-title">桃花源记<span class="title-seal" aria-hidden="true">桃源</span></h2>
   <p class="intro-excerpt">缘溪行，忘路之远近。<br>忽逢桃花林，夹岸数百步。</p>
  </div>
+ </div>
  <div class="intro-entry">
+  <button id="browseAll" aria-haspopup="dialog">翻阅原文　↗</button>
   <div class="intro-actions">
    <button id="intro-start" aria-describedby="intro-info" disabled><span>循文入境</span><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M1 10h29m-8-7 8 7-8 7"/></svg></button>
    <button id="intro-skip" disabled><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M1 19 10 6l9 13M14 11l6-9 11 17M5 22h22M8 14l2-3 2 3M18 10l2-3 3 5"/></svg>自由观景</button>
@@ -451,6 +544,15 @@ body.dusk .header:before{background:radial-gradient(ellipse at 35% 45%,rgba(34,5
    <div id="error"></div>
   </div>
  </div>
+ <nav id="journey" aria-label="六段篇目"></nav>
+ <dialog id="paper" aria-labelledby="paperTitle">
+   <div class="paper-head"><b id="paperTitle">桃花源记</b><button id="paperMode" aria-pressed="true">白话对照</button><button id="paperX" aria-label="合卷">×</button></div>
+   <div class="paper-main">
+    <div id="leaves" aria-label="二十幕目录"></div>
+    <article id="paperPage" aria-live="polite"></article>
+   </div>
+   <div class="paper-foot"><button id="lastPage">← 上一幕</button><button id="fromHere" disabled>等待山水加载</button><button id="nextPage">下一幕 →</button></div>
+ </dialog>
 </section>
 <div class="top-right ui"><button class="quality glass" id="skyctl" title="天时：时辰、节令与阴晴" aria-pressed="false">天时</button><button class="quality glass" id="quality" title="切换渲染质量">高画质</button><button id="audio" class="icon-button glass" aria-label="开启环境音" aria-pressed="false"></button></div>
 <div class="sky-panel glass ui" id="sky-panel">
@@ -466,7 +568,7 @@ body.dusk .header:before{background:radial-gradient(ellipse at 35% 45%,rgba(34,5
 <div class="help glass ui" id="help-panel"><strong>在桃源，慢一点。</strong><div>拖动鼠标或单指：转动视角<br>滚轮或双指：靠近与远离<br><span id="help-ops">数字 1—5：切换五境<br>R：回到初景　空格：停驻时间<br>H：隐去界面　P：保存画面<br>双击地面：落地环顾　Esc：回到机位 / 关闭浮层</span></div><div class="fine">采用有边界的观景相机。入山请使用导览，不提供穿墙式自由飞行。环境音为实录的溪声与林鸟，默认开启；右上角声音按钮可静音。</div></div>
 <button class="restore-ui" id="restore">显示界面 · H</button><div class="toast" id="toast" role="status"></div>
 <noscript><div style="position:fixed;inset:0;background:#edf0e5;z-index:200;padding:25vh 15%;line-height:2">这片三维桃源需要 JavaScript 与 WebGL。请在启用 JavaScript 的现代浏览器中打开本文件。</div></noscript>
-<!-- 
+<!--
 Three.js r140 — Copyright 2010-2022 Three.js Authors. MIT License.
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -2875,6 +2977,44 @@ narrationAudio.addEventListener('error',()=>disableStoryVoice('朗诵音频未�
 function seekStory(value){
  const c=chapters[story.index],playing=!story.paused;narrationAudio.pause();story.elapsed=clamp(value,0,.999)*c.duration;story.finished=false;story.waiting=false;story.blendQ=null;renderer.shadowMap.needsUpdate=true;$('story-ending').classList.remove('on');const index=c.cues.findIndex(v=>story.elapsed<v.end);setStoryCue(index<0?c.cues.length-1:index,false);applyNarrativeWorld(story.index,story.elapsed/c.duration);applyStoryPose();updateStoryClimate(true);updateStoryHUD();updateStoryPlay();syncNarrationToStory(playing);saveStory();
 }
+// Read the same twenty scenes in print, even while the landscape is loading.
+let paperIndex=0;
+const paper=$('paper'), leaves=$('leaves');
+function paperPage(i) {
+ paperIndex=i;
+ const c=chapters[i], section=parts[c.part];
+ const rows=c.cues.map(line=>`<p>${line.q}</p><p class="modern">${line.g}</p>`).join('');
+ const words=Object.entries(c.words||{}).map(([k,v])=>`<div><b>${k}</b> ${v}</div>`).join('');
+ $('paperPage').innerHTML=`<small>${section.title}　  ${String(i+1).padStart(2,'0')} / 20</small><h3>${c.title}</h3>${rows}<aside>${words}</aside>`;
+ $('paperPage').scrollTop=0;
+ $('lastPage').disabled=i===0;$('nextPage').disabled=i===chapters.length-1;
+ [...leaves.children].forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+ if(paper.open)leaves.children[i].scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+}
+function browse(i){
+ paper.showModal();paperPage(i);$('paperX').focus({preventScroll:true});
+}
+parts.forEach((part,i)=>{
+ const b=document.createElement('button');
+ b.innerHTML='<span>0'+(i+1)+'</span>'+part.title;
+ b.onclick=()=>browse(part.from);
+ $('journey').append(b);
+});
+chapters.forEach((c,i)=>{
+ const b=document.createElement('button');b.textContent=String(i+1).padStart(2,'0')+'　'+c.title;
+ b.onclick=()=>paperPage(i);leaves.append(b);
+});
+$('browseAll').onclick=()=>browse(paperIndex);
+$('paperX').onclick=()=>paper.close();
+$('paperMode').onclick=()=>{const hidden=paper.classList.toggle('plain');$('paperMode').setAttribute('aria-pressed',!hidden)};
+$('lastPage').onclick=()=>paperPage(paperIndex-1);
+$('nextPage').onclick=()=>paperPage(paperIndex+1);
+$('fromHere').onclick=()=>{paper.close();enterLandscape();startStory(paperIndex)};
+paper.onkeydown=e=>{
+ if(e.key==='ArrowRight'&&paperIndex<chapters.length-1){e.preventDefault();paperPage(paperIndex+1)}
+ if(e.key==='ArrowLeft'&&paperIndex>0){e.preventDefault();paperPage(paperIndex-1)}
+};
+paper.onclick=e=>{if(e.target===paper)paper.close()};
 function updateCover(){
  const saved=story.saved, resume=saved&&!saved.finished&&(saved.index>0||saved.elapsed>1);
  $('intro-start').querySelector('span').textContent=resume?'继续入境':'循文入境';
@@ -2885,6 +3025,7 @@ function updateCover(){
  $('intro-info').hidden=false;
  $('intro-start').disabled=false;
  $('intro-skip').disabled=false;
+ $('fromHere').disabled=false;$('fromHere').textContent='从这幕入境　→';
  $('loading').hidden=true;
 }
 function enterLandscape(){
